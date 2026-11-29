@@ -190,10 +190,12 @@ class TestCompanyDefaultDisposableIntegration(ERPNextTestSuite):
     def test_e_unsaved_voucher_provenance_tamper_denied_without_post(self):
         slip = frappe._dict({"name": "PR46 unsaved synthetic slip",
                             "company": COMPANY, "ccpc_material_use": "Routine Maintenance"})
-        entry = frappe.get_doc({
-            "doctype": "Stock Entry",
-            "items": [{"item_code": ITEM, "withdrawal_slip_item": SOURCE}],
-        })  # deliberately never insert or submit
+        # new_doc sets Frappe's local/new-document flag; get_doc(dict)
+        # can construct an unsaved document without that flag in v16.
+        before = frappe.db.count("Stock Entry")
+        entry = frappe.new_doc("Stock Entry")
+        entry.append("items", {"item_code": ITEM, "withdrawal_slip_item": SOURCE})
+        self.assertTrue(entry.is_new())  # deliberately never insert or submit
         with self._source():
             runtime.assign_original_issue_b_c(entry, slip)
             self.assertEqual(entry.items[0].cost_center, self.center)
@@ -206,7 +208,10 @@ class TestCompanyDefaultDisposableIntegration(ERPNextTestSuite):
             ):
                 runtime.validate_original_issue_b_c(entry, slip)
         self.assertTrue(entry.is_new())
-        self.assertFalse(frappe.db.exists("Stock Entry", entry.name))
+        if entry.name:
+            self.assertFalse(frappe.db.exists("Stock Entry", entry.name))
+        self.assertEqual(frappe.db.count("Stock Entry"), before)
+        self.assertEqual(frappe.db.count("Stock Entry", {"withdrawal_slip": slip.name}), 0)
 
     def test_f_missing_expense_scope_denied_before_default_issue(self):
         # No signed Expense revision for this unique synthetic Item Group.
