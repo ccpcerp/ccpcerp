@@ -11,6 +11,7 @@ on:
       - .github/workflows/ccpc-company-default-pr46-disposable-db.yml
       - ccpcerp/ccpc_erp/ci_company_default_pr46_site_guard.py
       - ccpcerp/ccpc_erp/test_company_default_disposable_integration.py
+      - ccpcerp/ccpc_erp/test_company_default_real_ledger.py
       - ccpcerp/ccpc_erp/bc_issue_allocation.py
       - ccpcerp/ccpc_erp/bc_issue_runtime.py
       - ccpcerp/ccpc_erp/bc_mapping_workflow.py
@@ -114,6 +115,7 @@ jobs:
               "bc_issue_runtime.py", "bc_issue_allocation.py",
               "ci_company_default_pr46_site_guard.py",
               "test_company_default_disposable_integration.py",
+              "test_company_default_real_ledger.py",
           ):
               p = Path("ccpcerp/ccpc_erp") / filename
               ast.parse(p.read_text(encoding="utf-8"), filename=str(p))
@@ -224,7 +226,23 @@ jobs:
           grep -qx 'OK' "$log"
           echo "PASS: seven real disposable MariaDB Company-default/Finance-scope tests"
 
-      - name: Record precise real-DB integration boundaries (no site/ledger UAT)
+      - name: Exercise actual Company-default Material Issue SLE GL replay rollback and cancellation
+        timeout-minutes: 12
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$BENCH_DIR"
+          test "$GITHUB_ACTIONS" = "true"
+          test "$TEST_SITE" = "ci-company-default-pr46.localhost"
+          test "$(git -C apps/ccpcerp rev-parse HEAD)" = "$CCPC_PR46_SOURCE_SHA"
+          log="$RUNNER_TEMP/ccpc-pr46-company-default-real-ledger.log"
+          PYTHON_COLORS=0 bench --site "$TEST_SITE" run-tests \
+            --module ccpcerp.ccpc_erp.test_company_default_real_ledger 2>&1 | tee "$log"
+          grep -q '^Ran 4 tests in ' "$log"
+          grep -qx 'OK' "$log"
+          echo "PASS: four real disposable Material Issue ledger tests"
+
+      - name: Record precise real-DB integration boundaries (no persistent site UAT)
         if: always()
         shell: bash
         run: |
@@ -232,12 +250,12 @@ jobs:
             echo "## CCPC PR46 disposable Frappe/MariaDB"
             echo "Exact app HEAD: $CCPC_PR46_SOURCE_SHA"
             echo "Site: $TEST_SITE (short-lived GitHub-hosted runner)"
-            echo "Scope: 7 native SQL/Finance cases + 23 pure tests; result per steps."
+            echo "Scope: 7 native SQL/Finance cases + 4 actual ledger cases + 23 pure tests; result per steps."
             echo "Uses ERPNext synthetic fixture Companies only; test-only Company label substitution."
             echo "Actual signed Expense and Center decisions, Company/Cost Center row locks,"
             echo "Draft Center fail-closed, Expense absence, cross-company master separation,"
-            echo "unsaved voucher provenance validation (NO stock, SLE, GL or real replay)."
+            echo "unsaved voucher provenance validation in first suite; actual SLE/GL in second suite."
             echo "No real CCPC/RMC records or credentials, no DEVELOPMENT/PRODUCTION access."
-            echo "Before release: genuine posting/cancel/replay/concurrency, named-user UAT,"
+            echo "Before release: independent-session concurrency and persistent named-user UAT,"
             echo "fresh site safety checks, separate DEV code/migration approval and PROD gate."
           } >> "$GITHUB_STEP_SUMMARY"
