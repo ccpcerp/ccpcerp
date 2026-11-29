@@ -53,6 +53,7 @@ jobs:
          github.ref == 'refs/heads/review/company-default-cost-centers-2026-11-28') ||
         (github.event_name == 'pull_request' &&
          github.event.pull_request.draft == true &&
+         github.event.pull_request.number == 46 &&
          github.event.pull_request.head.repo.full_name == 'ccpcerp/ccpcerp' &&
          github.event.pull_request.head.ref == 'review/company-default-cost-centers-2026-11-28' &&
          github.event.pull_request.base.ref == 'review/stockroom-center-proposer-2026-11-27')
@@ -72,7 +73,14 @@ jobs:
         run: |
           set -euo pipefail
           test "$GITHUB_REPOSITORY" = "ccpcerp/ccpcerp"
-          test "$GITHUB_REF" = "refs/heads/review/company-default-cost-centers-2026-11-28"
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+            test "$GITHUB_REF" = "refs/pull/46/merge"
+            test "$GITHUB_HEAD_REF" = "review/company-default-cost-centers-2026-11-28"
+            test "$GITHUB_BASE_REF" = "review/stockroom-center-proposer-2026-11-27"
+          else
+            test "$GITHUB_EVENT_NAME" = "push"
+            test "$GITHUB_REF" = "refs/heads/review/company-default-cost-centers-2026-11-28"
+          fi
           test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha || github.sha }}"
           git merge-base --is-ancestor e22506ba51b2ce7de91b61b7cfed558f58b15052 HEAD
           echo "PASS: reviewed Company-default code ancestor and isolated branch"
