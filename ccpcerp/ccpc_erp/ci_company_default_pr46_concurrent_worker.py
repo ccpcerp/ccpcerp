@@ -84,6 +84,29 @@ def pr46_concurrent_issue_worker(slot, site, sites_path, slip_name, issuer, cent
                 raise AssertionError("Issuer did not return submitted=1")
             frappe.db.commit()
             result_queue.put(("success", slot, result["name"]))
+        except frappe.QueryDeadlockError as exc:
+            # MariaDB 11.8 may reject the competing stale snapshot with
+            # ER_CHECKREAD (1020), rather than returning the newer Slip row.
+            # Do NOT treat arbitrary deadlocks or DB errors as a test pass.
+            # This is a test-only fresh retry after rollback, NOT a production
+            # automatic retry. It must be denied by the actual issuance guard.
+            message = str(exc)
+            frappe.db.rollback()
+            if not (
+                reported_initial_attempt
+                and "(1020," in message
+                and "Record has changed since last read in table 'tabWithdrawal Slip'" in message
+            ):
+                raise
+            print("PR46 worker", slot, "observed Slip snapshot conflict 1020; rolled back before fresh retry", flush=True)
+            try:
+                issue_module.issue_withdrawal_slip(slip_name)
+            except frappe.ValidationError as retry_exc:
+                frappe.db.rollback()
+                result_queue.put(("rejected", slot, str(retry_exc)[:500]))
+            else:
+                frappe.db.rollback()
+                raise AssertionError("Fresh retry after Slip snapshot conflict unexpectedly allowed issuance")
         except frappe.ValidationError as exc:
             frappe.db.rollback()
             result_queue.put(("rejected", slot, str(exc)[:500]))
