@@ -20,6 +20,23 @@ on:
       - ccpcerp/ccpc_erp/test_stockroom_center_proposal_static.py
       - ccpcerp/setup.py
 
+  pull_request:
+    types: [opened, reopened, synchronize]
+    branches:
+      - review/stockroom-center-proposer-2026-11-27
+    paths:
+      - .github/workflows/ccpc-company-default-offline.yml
+      - ccpcerp/ccpc_erp/bc_mapping_policy.py
+      - ccpcerp/ccpc_erp/bc_issue_allocation.py
+      - ccpcerp/ccpc_erp/bc_issue_runtime.py
+      - ccpcerp/ccpc_erp/bc_mapping_workflow.py
+      - ccpcerp/ccpc_erp/bc_finance_evidence.py
+      - ccpcerp/ccpc_erp/bc_mapping_lifecycle.py
+      - ccpcerp/ccpc_erp/phase1_finance_onboarding.py
+      - ccpcerp/ccpc_erp/page/ccpc_phase1_finance/ccpc_phase1_finance.js
+      - ccpcerp/ccpc_erp/test_company_default_cost_centers_pure.py
+      - ccpcerp/ccpc_erp/test_stockroom_center_proposal_static.py
+      - ccpcerp/setup.py
 permissions:
   contents: read
 
@@ -31,13 +48,22 @@ jobs:
   pure-company-default-and-stockroom-regression:
     if: >-
       github.repository == 'ccpcerp/ccpcerp' &&
-      github.ref == 'refs/heads/review/company-default-cost-centers-2026-11-28'
+      (
+        (github.event_name == 'push' &&
+         github.ref == 'refs/heads/review/company-default-cost-centers-2026-11-28') ||
+        (github.event_name == 'pull_request' &&
+         github.event.pull_request.draft == true &&
+         github.event.pull_request.head.repo.full_name == 'ccpcerp/ccpcerp' &&
+         github.event.pull_request.head.ref == 'review/company-default-cost-centers-2026-11-28' &&
+         github.event.pull_request.base.ref == 'review/stockroom-center-proposer-2026-11-27')
+      )
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
       - name: Checkout review branch with no persisted GitHub credential
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
           fetch-depth: 0
 
@@ -47,7 +73,7 @@ jobs:
           set -euo pipefail
           test "$GITHUB_REPOSITORY" = "ccpcerp/ccpcerp"
           test "$GITHUB_REF" = "refs/heads/review/company-default-cost-centers-2026-11-28"
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha || github.sha }}"
           git merge-base --is-ancestor e22506ba51b2ce7de91b61b7cfed558f58b15052 HEAD
           echo "PASS: reviewed Company-default code ancestor and isolated branch"
 
@@ -90,7 +116,7 @@ jobs:
         run: |
           {
             echo "## CCPC Company-default Cost Center review"
-            echo "Review code HEAD: ${GITHUB_SHA}"
+            echo "Review code HEAD: $(git rev-parse HEAD)"
             echo "Checks: Python AST + 7 Company-default tests + 16 Stockroom security regressions."
             echo "Only Frappe-free offline tests; no DB, ERPNext site, Finance approval or stock/GL posting."
             echo "Real disposable MariaDB/HTTP integration and named-user DEVELOPMENT UAT are separate unpassed gates."
