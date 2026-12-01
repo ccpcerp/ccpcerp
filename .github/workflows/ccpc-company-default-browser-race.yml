@@ -1,0 +1,205 @@
+# One owner-authorized synthetic test run on a dedicated review branch; no deployment.
+name: CCPC Company Default - browser race
+on:
+  push:
+    branches: [review/company-default-browser-race-2026-12-01]
+    paths: [.github/workflows/ccpc-company-default-browser-race.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ccpc-company-default-browser-race
+  cancel-in-progress: false
+
+jobs:
+  browser-race:
+    if: github.repository == 'ccpcerp/ccpcerp' && github.event.before == '8b05ebe6d71e57eea7e4c401b93dc9ab57e417e2' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    env:
+      CI: "true"
+      BENCH_DIR: ${{ github.workspace }}/../ccpc-browser-disposable-bench
+      TEST_SITE: ci-company-default-browser.localhost
+      CCPC_BROWSER_SOURCE_SHA: ${{ github.sha }}
+      CCPC_ALLOW_BROWSER_RACE: synthetic-ci-only
+      CI_DB_ROOT_PASSWORD: ci-pr46-db-${{ github.run_id }}-${{ github.run_attempt }}
+      CI_ADMIN_PASSWORD: ci-pr46-admin-${{ github.run_id }}-${{ github.run_attempt }}
+
+    services:
+      mariadb:
+        image: mariadb:11.8
+        env:
+          MARIADB_ROOT_PASSWORD: ci-pr46-db-${{ github.run_id }}-${{ github.run_attempt }}
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=10s --health-timeout=5s --health-retries=12
+      redis-cache:
+        image: redis:7-alpine
+        ports:
+          - 13000:6379
+      redis-queue:
+        image: redis:7-alpine
+        ports:
+          - 11000:6379
+
+    steps:
+      - name: Checkout exact authorized review HEAD (no credential persistence)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify one exact release-descendant test-only commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = "refs/heads/review/company-default-browser-race-2026-12-01"
+          test "$RUNNER_ENVIRONMENT" = "github-hosted"
+          test "$(git rev-parse HEAD)" = "$CCPC_BROWSER_SOURCE_SHA"
+          test "$(git rev-parse HEAD^)" = "8b05ebe6d71e57eea7e4c401b93dc9ab57e417e2"
+          test -z "$(git status --porcelain)"
+          git diff --exit-code "8b05ebe6d71e57eea7e4c401b93dc9ab57e417e2" HEAD -- . ':!.github/workflows/ccpc-company-default-browser-race.yml' ':!ccpcerp/ccpc_erp/ci_company_default_browser_guard.py' ':!ccpcerp/ccpc_erp/ci_company_default_browser_worker.py' ':!ccpcerp/ccpc_erp/test_company_default_browser_race.py' ':!tests/phase1-finance-ui/company-default-browser-race.cjs'
+          python3 -m compileall -q ccpcerp/ccpc_erp/ci_company_default_browser_guard.py ccpcerp/ccpc_erp/ci_company_default_browser_worker.py ccpcerp/ccpc_erp/test_company_default_browser_race.py
+          node --check tests/phase1-finance-ui/company-default-browser-race.cjs
+
+      - name: Existing source AST and 23 prior offline checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import ast
+          from pathlib import Path
+          for filename in (
+              "bc_issue_runtime.py", "bc_issue_allocation.py",
+              "ci_company_default_pr46_site_guard.py",
+              "test_company_default_disposable_integration.py",
+              "test_company_default_real_ledger.py",
+              "test_company_default_concurrent_ledger.py",
+              "ci_company_default_pr46_concurrent_worker.py",
+          ):
+              p = Path("ccpcerp/ccpc_erp") / filename
+              ast.parse(p.read_text(encoding="utf-8"), filename=str(p))
+              print("PASS AST", p)
+          PY
+          python3 -B -m unittest -v ccpcerp.ccpc_erp.test_company_default_cost_centers_pure
+          python3 -B -m unittest -v ccpcerp.ccpc_erp.test_stockroom_center_proposal_static
+
+      - name: Provision Frappe v16-compatible disposable runner
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+
+      - name: Setup Node.js 24 for Frappe build dependencies
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Check installed runner prerequisites and install missing packages
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          set -euo pipefail
+          missing=()
+          for pkg in cron mariadb-client libmariadb-dev libmariadb-dev-compat pkg-config; do
+            if ! dpkg-query -W -f='${Status}\n' "$pkg" 2>/dev/null | grep -qx 'install ok installed'; then
+              missing+=("$pkg")
+            fi
+          done
+          if (( ${#missing[@]} )); then
+            printf 'Missing package: %s\n' "${missing[@]}"
+            echo "::group::Refresh APT indexes (bounded)"
+            sudo timeout --kill-after=15s 180s apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o DPkg::Lock::Timeout=30 -o APT::Update::Error-Mode=any update
+            echo "::endgroup::"
+            echo "::group::Install missing APT packages (bounded)"
+            sudo timeout --kill-after=15s 240s env DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o DPkg::Lock::Timeout=30 install -y --no-install-recommends "${missing[@]}"
+            echo "::endgroup::"
+          else
+            echo "PASS: all required APT packages already installed"
+          fi
+          command -v mariadb
+          command -v pkg-config
+
+      - name: Verify Yarn and install bench CLI
+        timeout-minutes: 6
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v yarn >/dev/null; then
+            timeout --kill-after=15s 120s npm install -g yarn@1.22.22 --fetch-retries=1 --fetch-timeout=30000
+          fi
+          yarn --version
+          timeout --kill-after=15s 180s python -m pip install --timeout 20 --retries 1 frappe-bench
+          bench --version
+
+      - name: Verify disposable MariaDB connectivity and collation
+        timeout-minutes: 2
+        shell: bash
+        run: |
+          set -euo pipefail
+          MYSQL_PWD="$CI_DB_ROOT_PASSWORD" timeout --kill-after=5s 30s mariadb --connect-timeout=10 --host=127.0.0.1 --user=root \
+            -e "SET GLOBAL character_set_server = 'utf8mb4'; SET GLOBAL collation_server = 'utf8mb4_unicode_ci'; SELECT VERSION();"
+
+      - name: Create independent disposable Frappe and ERPNext v16 bench
+        shell: bash
+        run: |
+          set -euo pipefail
+          bench init --frappe-branch version-16 --skip-assets --skip-redis-config-generation \
+            --python "$(command -v python)" "$BENCH_DIR"
+          cd "$BENCH_DIR"
+          bench set-config -g redis_cache redis://127.0.0.1:13000
+          bench set-config -g redis_queue redis://127.0.0.1:11000
+          bench set-config -g redis_socketio redis://127.0.0.1:11000
+          bench get-app --branch version-16 erpnext https://github.com/frappe/erpnext
+          bench get-app ccpcerp "$GITHUB_WORKSPACE"
+          git -C apps/ccpcerp fetch --quiet --no-tags "$GITHUB_WORKSPACE" "$CCPC_BROWSER_SOURCE_SHA"
+          git -C apps/ccpcerp checkout --quiet --detach "$CCPC_BROWSER_SOURCE_SHA"
+          test "$(git -C apps/ccpcerp rev-parse HEAD)" = "$CCPC_BROWSER_SOURCE_SHA"
+          git -C apps/frappe fetch --quiet --no-tags https://github.com/frappe/frappe.git 988e54f3c4c291e2077a83809663f123731abe76
+          git -C apps/frappe checkout --quiet --detach 988e54f3c4c291e2077a83809663f123731abe76
+          git -C apps/erpnext fetch --quiet --no-tags https://github.com/frappe/erpnext.git 4048fb70e14d1843956fcdabb7c3cca75a1cbcdd
+          git -C apps/erpnext checkout --quiet --detach 4048fb70e14d1843956fcdabb7c3cca75a1cbcdd
+          bench setup requirements --dev
+          echo "PASS: independent disposable Frappe bench and exact source commit"
+
+      - name: Install synthetic browser Frappe/MariaDB test site only
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$BENCH_DIR"
+          test "$TEST_SITE" = "ci-company-default-browser.localhost"
+          bench new-site "$TEST_SITE" --db-host 127.0.0.1 --db-port 3306 \
+            --db-root-username root --db-root-password "$CI_DB_ROOT_PASSWORD" \
+            --admin-password "$CI_ADMIN_PASSWORD"
+          bench --site "$TEST_SITE" install-app erpnext
+          bench --site "$TEST_SITE" install-app ccpcerp
+          bench --site "$TEST_SITE" migrate
+          bench --site "$TEST_SITE" set-config allow_tests true
+          echo "PASS: disposable synthetic browser site installed"
+
+      - name: Install locked Playwright and Chromium
+        working-directory: tests/phase1-finance-ui
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npx --no-install playwright install --with-deps chromium
+
+      - name: Authenticated browser concurrency and immutable provenance on real MariaDB
+        timeout-minutes: 12
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$BENCH_DIR"
+          log="$RUNNER_TEMP/ccpc-browser-race.log"
+          PYTHON_COLORS=0 bench --site "$TEST_SITE" run-tests --module ccpcerp.ccpc_erp.test_company_default_browser_race 2>&1 | tee "$log"
+          grep -q '^Ran 1 test in ' "$log"
+          grep -qx 'OK' "$log"
+          grep -Fq 'PASS: two authenticated Chromium sessions; one committed Company-default issue; explicit replay denied; provenance immutable' "$log"
+
+      - name: Record test boundaries
+        if: always()
+        run: |
+          echo "Exact test head $CCPC_BROWSER_SOURCE_SHA; release application code unchanged from 8b05ebe6d71e57eea7e4c401b93dc9ab57e417e2." >> "$GITHUB_STEP_SUMMARY"
+          echo "Synthetic browser HTTP fetch against actual Frappe WSGI; no Desk button, persistent DEVELOPMENT, or PRODUCTION test." >> "$GITHUB_STEP_SUMMARY"
