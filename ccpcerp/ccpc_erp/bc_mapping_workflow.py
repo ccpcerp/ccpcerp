@@ -15,7 +15,7 @@ import frappe
 from frappe.utils import now_datetime
 
 from ccpcerp.ccpc_erp.bc_issue_runtime import (
-    _canonical, _master, _real_authority, _utc, _require,
+    _canonical, _master, _real_authority, _center_proposal_maker_authority, _utc, _require,
 )
 from ccpcerp.ccpc_erp.bc_mapping_policy import (
     MappingPolicyError, assert_independent_review, intervals_overlap,
@@ -42,7 +42,7 @@ def _company_lock(company):
     _canonical(company, "Mapping Company")
     rows = frappe.db.sql("SELECT name FROM `tabCompany` WHERE name=%s FOR UPDATE",
                          (company,), as_dict=True)
-    _require(len(rows) == 1, "Financial mapping Company must exist.")
+    _require(len(rows) == 1 and rows[0].name == company, "Financial mapping Company must exist.")
 
 
 def _master_validated(doctype, record, company):
@@ -58,14 +58,14 @@ def _scope_values(kind, company, source):
     if kind == "Expense":
         rows = frappe.db.sql("SELECT name, is_group FROM `tabItem Group` WHERE name=%s FOR UPDATE",
                              (source,), as_dict=True)
-        _require(len(rows) == 1 and not rows[0].is_group,
+        _require(len(rows) == 1 and rows[0].name == source and not rows[0].is_group,
                  "Expense mapping requires an exact leaf Item Group.")
     else:
         rows = frappe.db.sql(
             "SELECT name, company, disabled, is_group FROM `tabDepartment` "
             "WHERE name=%s FOR UPDATE", (source,), as_dict=True,
         )
-        _require(len(rows) == 1 and rows[0].company == company
+        _require(len(rows) == 1 and rows[0].name == source and rows[0].company == company
                  and not rows[0].disabled and not rows[0].is_group,
                  "Center mapping requires an eligible Company beneficiary Department.")
     return scope_dt, source_field
@@ -116,7 +116,7 @@ def propose_mapping(kind, company, source, value, effective_from=None, effective
     value = _canonical(value, "Proposed finance account or center")
     preparer = _canonical(frappe.session.user, "Preparer")
     _company_lock(company)
-    _real_authority(preparer, "CCPC Mapping Preparer", company)
+    _center_proposal_maker_authority(preparer, kind, company, value)
     _scope_values(kind, company, source)
     _master_validated(master_dt, value, company)
     start = _utc(effective_from)
@@ -212,7 +212,7 @@ def approve_mapping(kind, revision, expected_modified, approval_reference):
     _require(not doc.supersedes and not doc.revocation_reason,
              "Lifecycle drafts require independent change approval, not initial approval.")
     maker, checker = assert_independent_review(doc.owner, checker)
-    _real_authority(maker, "CCPC Mapping Preparer", company)
+    _center_proposal_maker_authority(maker, kind, company, doc[value_field])
     _master_validated(master_dt, doc[value_field], company)
     from ccpcerp.ccpc_erp.bc_finance_evidence import verify_decision, consume_decision
     signed = verify_decision(approval_reference, kind, "Approve", company, scope, doc, checker, value_field)

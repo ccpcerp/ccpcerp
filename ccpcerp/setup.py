@@ -522,6 +522,10 @@ def backfill_ccpc_personnel_company():
 
 
 def after_migrate():
+	# Fail closed on unexpected installed Finance role permissions BEFORE
+	# any other app migration task writes business/master configuration.
+	from ccpcerp.ccpc_erp.finance_doctype_security import harden_finance_mapping_doctype_permissions
+	harden_finance_mapping_doctype_permissions()
 	ensure_withdrawal_section_foundation()
 	migrate_equipment_area_to_section()
 	backfill_ccpc_personnel_company()
@@ -1367,6 +1371,16 @@ def ensure_withdrawal_slip_stock_entry_fields():
 					"fieldtype": "Link",
 					"options": "CCPC Center Mapping Revision",
 					"insert_after": "ccpc_expense_mapping_revision",
+					"read_only": 1,
+					"no_copy": 1,
+					"hidden": 1,
+				},
+				{
+					"fieldname": "ccpc_center_assignment_source",
+					"label": "Cost Center Assignment Source at Issue",
+					"fieldtype": "Select",
+					"options": "Company Default\nSigned Department Revision",
+					"insert_after": "ccpc_center_mapping_revision",
 					"read_only": 1,
 					"no_copy": 1,
 					"hidden": 1,
