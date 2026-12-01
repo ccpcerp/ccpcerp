@@ -6,7 +6,7 @@ import re
 
 SITE = "ci-company-default-browser.localhost"
 BRANCH = "review/company-default-browser-race-2026-12-01"
-BASE = "8b05ebe6d71e57eea7e4c401b93dc9ab57e417e2"
+AUTHORIZED_PARENT = "2ad828dec4ea06752c60ecf2f65669ecda1744ac"
 
 def assert_browser_site(site, db_host=None, db_type=None):
     env = os.environ
@@ -36,7 +36,7 @@ def assert_browser_site(site, db_host=None, db_type=None):
     event = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_text())
     if not (event["ref"] == env["GITHUB_REF"] and event["after"] == sha):
         raise RuntimeError('Browser race restricted to the exact hosted synthetic CI event/site')
-    if not (event["before"] == BASE and event["repository"]["full_name"] == env["GITHUB_REPOSITORY"]):
+    if not (event["before"] == AUTHORIZED_PARENT and event["repository"]["full_name"] == env["GITHUB_REPOSITORY"]):
         raise RuntimeError('Browser race restricted to the exact hosted synthetic CI event/site')
     if not (event.get("forced") is False and event.get("deleted") is False):
         raise RuntimeError('Browser race restricted to the exact hosted synthetic CI event/site')

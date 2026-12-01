@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   browser-race:
-    if: github.repository == 'ccpcerp/ccpcerp' && github.event.before == '8b05ebe6d71e57eea7e4c401b93dc9ab57e417e2' && github.run_attempt == 1
+    if: github.repository == 'ccpcerp/ccpcerp' && github.event.before == '2ad828dec4ea06752c60ecf2f65669ecda1744ac' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     env:
@@ -53,14 +53,15 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Verify one exact release-descendant test-only commit
+      - name: Verify authorized provisioning correction and unchanged release code
         shell: bash
         run: |
           set -euo pipefail
           test "$GITHUB_REF" = "refs/heads/review/company-default-browser-race-2026-12-01"
           test "$RUNNER_ENVIRONMENT" = "github-hosted"
           test "$(git rev-parse HEAD)" = "$CCPC_BROWSER_SOURCE_SHA"
-          test "$(git rev-parse HEAD^)" = "8b05ebe6d71e57eea7e4c401b93dc9ab57e417e2"
+          test "$(git rev-parse HEAD^)" = "2ad828dec4ea06752c60ecf2f65669ecda1744ac"
+          git diff --exit-code "2ad828dec4ea06752c60ecf2f65669ecda1744ac" HEAD -- . ':!.github/workflows/ccpc-company-default-browser-race.yml' ':!ccpcerp/ccpc_erp/ci_company_default_browser_guard.py'
           test -z "$(git status --porcelain)"
           git diff --exit-code "8b05ebe6d71e57eea7e4c401b93dc9ab57e417e2" HEAD -- . ':!.github/workflows/ccpc-company-default-browser-race.yml' ':!ccpcerp/ccpc_erp/ci_company_default_browser_guard.py' ':!ccpcerp/ccpc_erp/ci_company_default_browser_worker.py' ':!ccpcerp/ccpc_erp/test_company_default_browser_race.py' ':!tests/phase1-finance-ui/company-default-browser-race.cjs'
           python3 -m compileall -q ccpcerp/ccpc_erp/ci_company_default_browser_guard.py ccpcerp/ccpc_erp/ci_company_default_browser_worker.py ccpcerp/ccpc_erp/test_company_default_browser_race.py
@@ -132,7 +133,7 @@ jobs:
             timeout --kill-after=15s 120s npm install -g yarn@1.22.22 --fetch-retries=1 --fetch-timeout=30000
           fi
           yarn --version
-          timeout --kill-after=15s 180s python -m pip install --timeout 20 --retries 1 frappe-bench
+          timeout --kill-after=15s 180s python -m pip install --timeout 20 --retries 1 frappe-bench==5.31.1
           bench --version
 
       - name: Verify disposable MariaDB connectivity and collation
@@ -150,19 +151,41 @@ jobs:
           bench init --frappe-branch version-16 --skip-assets --skip-redis-config-generation \
             --python "$(command -v python)" "$BENCH_DIR"
           cd "$BENCH_DIR"
+          # Pin Frappe before get-app can invoke any asset build.
+          git -C apps/frappe fetch --quiet --no-tags https://github.com/frappe/frappe.git 988e54f3c4c291e2077a83809663f123731abe76
+          git -C apps/frappe checkout --quiet --detach 988e54f3c4c291e2077a83809663f123731abe76
+          test "$(git -C apps/frappe rev-parse HEAD)" = "988e54f3c4c291e2077a83809663f123731abe76"
           bench set-config -g redis_cache redis://127.0.0.1:13000
           bench set-config -g redis_queue redis://127.0.0.1:11000
           bench set-config -g redis_socketio redis://127.0.0.1:11000
-          bench get-app --branch version-16 erpnext https://github.com/frappe/erpnext
-          bench get-app ccpcerp "$GITHUB_WORKSPACE"
+          # Bench 5.31.1 supports --skip-assets on get-app. Keep all
+          # asset builds deferred until the complete pinned tree is installed.
+          bench get-app --skip-assets --branch version-16 erpnext https://github.com/frappe/erpnext
+          git -C apps/erpnext fetch --quiet --no-tags https://github.com/frappe/erpnext.git 4048fb70e14d1843956fcdabb7c3cca75a1cbcdd
+          git -C apps/erpnext checkout --quiet --detach 4048fb70e14d1843956fcdabb7c3cca75a1cbcdd
+          test "$(git -C apps/erpnext rev-parse HEAD)" = "4048fb70e14d1843956fcdabb7c3cca75a1cbcdd"
+          bench get-app --skip-assets ccpcerp "$GITHUB_WORKSPACE"
           git -C apps/ccpcerp fetch --quiet --no-tags "$GITHUB_WORKSPACE" "$CCPC_BROWSER_SOURCE_SHA"
           git -C apps/ccpcerp checkout --quiet --detach "$CCPC_BROWSER_SOURCE_SHA"
           test "$(git -C apps/ccpcerp rev-parse HEAD)" = "$CCPC_BROWSER_SOURCE_SHA"
-          git -C apps/frappe fetch --quiet --no-tags https://github.com/frappe/frappe.git 988e54f3c4c291e2077a83809663f123731abe76
-          git -C apps/frappe checkout --quiet --detach 988e54f3c4c291e2077a83809663f123731abe76
-          git -C apps/erpnext fetch --quiet --no-tags https://github.com/frappe/erpnext.git 4048fb70e14d1843956fcdabb7c3cca75a1cbcdd
-          git -C apps/erpnext checkout --quiet --detach 4048fb70e14d1843956fcdabb7c3cca75a1cbcdd
           bench setup requirements --dev
+          echo "PASS: all source pins established before asset build"
+
+      - name: Build assets only after all exact source pins are installed
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$BENCH_DIR"
+          test "$(git -C apps/frappe rev-parse HEAD)" = "988e54f3c4c291e2077a83809663f123731abe76"
+          test "$(git -C apps/erpnext rev-parse HEAD)" = "4048fb70e14d1843956fcdabb7c3cca75a1cbcdd"
+          test "$(git -C apps/ccpcerp rev-parse HEAD)" = "$CCPC_BROWSER_SOURCE_SHA"
+          bench build
+          test "$(git -C apps/frappe rev-parse HEAD)" = "988e54f3c4c291e2077a83809663f123731abe76"
+          test "$(git -C apps/erpnext rev-parse HEAD)" = "4048fb70e14d1843956fcdabb7c3cca75a1cbcdd"
+          test "$(git -C apps/ccpcerp rev-parse HEAD)" = "$CCPC_BROWSER_SOURCE_SHA"
+          # Only report generated tracked-file changes; never overwrite them.
+          git -C apps/frappe status --short
+          git -C apps/erpnext status --short
           echo "PASS: independent disposable Frappe bench and exact source commit"
 
       - name: Install synthetic browser Frappe/MariaDB test site only
