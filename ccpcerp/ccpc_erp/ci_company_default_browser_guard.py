@@ -6,7 +6,7 @@ import re
 
 SITE = "ci-company-default-browser.localhost"
 BRANCH = "review/company-default-browser-race-2026-12-01"
-AUTHORIZED_PARENT = "2ad828dec4ea06752c60ecf2f65669ecda1744ac"
+AUTHORIZED_PARENT = "7554ff659f61b615bea3761850cb5cd21c257418"
 
 def assert_browser_site(site, db_host=None, db_type=None):
     env = os.environ
