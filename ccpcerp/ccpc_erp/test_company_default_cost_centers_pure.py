@@ -3,7 +3,9 @@
 Use: python3 -B -m unittest ccpcerp.ccpc_erp.test_company_default_cost_centers_pure -v
 These tests do NOT modify any ERPNext site or prove live stock/GL posting.
 """
+import ast
 from dataclasses import replace
+from types import SimpleNamespace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import unittest
@@ -130,7 +132,7 @@ class CompanyDefaultCenterPolicyTests(unittest.TestCase):
             allocate(CCPC, "Wet Mill Plant - CCPC",
                      company_default(CCPC, "Main - CCPC"), signed=[signed])
 
-    def test_runtime_and_schema_require_provenance_field(self):
+    def test_runtime_schema_and_saved_source_guard(self):
         root = Path(__file__).resolve().parent
         runtime = (root / "bc_issue_runtime.py").read_text(encoding="utf-8")
         setup = (root.parent / "setup.py").read_text(encoding="utf-8")
@@ -144,6 +146,61 @@ class CompanyDefaultCenterPolicyTests(unittest.TestCase):
             self.assertIn(text, runtime)
         self.assertIn('"fieldname": "ccpc_center_assignment_source"', setup)
         self.assertIn('"fieldtype": "Select"', setup)
+
+        # Execute the actual saved-row and submitted-row guards without importing
+        # Frappe/ERPNext. These are isolated synthetic document snapshots, not DB tests.
+        class Snapshot(dict):
+            def __getattr__(self, key):
+                return self[key]
+
+            def is_new(self):
+                return False
+
+            def get_doc_before_save(self):
+                return self["before"]
+
+        class GuardRejected(Exception):
+            pass
+
+        def throw(message):
+            raise GuardRejected(message)
+
+        path = root / "withdrawal_slip_stock.py"
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        names = {"_validate_provenance_immutable", "validate_submitted_issue_equipment_snapshot"}
+        funcs = [node for node in tree.body
+                 if isinstance(node, ast.FunctionDef) and node.name in names]
+        self.assertEqual({node.name for node in funcs}, names)
+        scope = {"frappe": SimpleNamespace(throw=throw), "_": lambda message: message}
+        exec(compile(ast.Module(body=funcs, type_ignores=[]), str(path), "exec"), scope)
+
+        def document(status, old, new):
+            before = Snapshot(withdrawal_slip="synthetic-slip", items=[
+                Snapshot(name="row1", idx=1, withdrawal_slip_item="source",
+                         ccpc_center_assignment_source=old)
+            ])
+            return Snapshot(docstatus=status, withdrawal_slip="synthetic-slip",
+                            before=before, items=[
+                Snapshot(name="row1", idx=1, withdrawal_slip_item="source",
+                         ccpc_center_assignment_source=new)
+            ])
+
+        # Existing legacy blank rows stay blank (NULL and empty are equivalent).
+        # Both new source labels must be immutable, even when no GL values change.
+        labels = (None, "", "Company Default", "Signed Department Revision")
+        for status, guard in ((0, "_validate_provenance_immutable"),
+                              (1, "validate_submitted_issue_equipment_snapshot")):
+            for old in labels:
+                for new in labels:
+                    with self.subTest(status=status, old=old, new=new):
+                        doc = document(status, old, new)
+                        if (old or None) == (new or None):
+                            scope[guard](doc)
+                        else:
+                            with self.assertRaisesRegex(
+                                GuardRejected, "financial mapping provenance cannot be modified",
+                            ):
+                                scope[guard](doc)
 
 
 if __name__ == "__main__":

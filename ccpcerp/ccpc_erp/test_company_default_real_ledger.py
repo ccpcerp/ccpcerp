@@ -110,6 +110,28 @@ class TestCompanyDefaultRealLedger(ERPNextTestSuite):
         self.assertEqual(detail.ccpc_center_assignment_source, "Company Default")
         self.assertEqual(detail.stock_uom, STOCK_UOM)
 
+        # Use actual submitted and independently loaded prior document snapshots.
+        # Invoke the real application hook directly so the explicit guard is
+        # tested independently of Frappe's field-level allow_on_submit checks.
+        # Never save the attempted edits, even on the disposable site.
+        before = frappe.get_doc("Stock Entry", stock.name)
+        self.assertEqual(before.items[0].ccpc_center_assignment_source, "Company Default")
+        with patch.object(stock, "get_doc_before_save", return_value=before):
+            issuance.validate_submitted_issue_equipment_snapshot(stock)
+            for forged in ("Signed Department Revision", "", None):
+                with self.subTest(forged_source=forged):
+                    detail.ccpc_center_assignment_source = forged
+                    with self.assertRaisesRegex(
+                        frappe.ValidationError,
+                        "financial mapping provenance cannot be modified",
+                    ):
+                        issuance.validate_submitted_issue_equipment_snapshot(stock)
+            detail.ccpc_center_assignment_source = "Company Default"
+            issuance.validate_submitted_issue_equipment_snapshot(stock)
+        self.assertEqual(frappe.db.get_value(
+            "Stock Entry Detail", detail.name, "ccpc_center_assignment_source",
+        ), "Company Default")
+
         voucher = {"voucher_type": "Stock Entry", "voucher_no": stock.name, "is_cancelled": 0}
         sle = frappe.get_all("Stock Ledger Entry", filters=voucher,
                              fields=["company", "warehouse", "voucher_detail_no", "actual_qty",

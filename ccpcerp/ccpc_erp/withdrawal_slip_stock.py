@@ -587,7 +587,7 @@ def _validate_provenance_immutable(doc):
 			for fieldname in (
 				"ccpc_equipment_at_issue", "ccpc_equipment_code_at_issue",
 				"ccpc_item_group_at_issue", "ccpc_expense_mapping_revision",
-				"ccpc_center_mapping_revision",
+				"ccpc_center_mapping_revision", "ccpc_center_assignment_source",
 				"expense_account", "cost_center", "department",
 			):
 				if (old_row.get(fieldname) or None) != (row.get(fieldname) or None):
