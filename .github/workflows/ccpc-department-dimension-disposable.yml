@@ -10,11 +10,11 @@ permissions:
 
 concurrency:
   group: ccpc-department-dimension-disposable
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   department-dimension:
-    if: github.repository == 'ccpcerp/ccpcerp' && github.event.before == '3abbbdb21b71b3e2bf58a2a6f33836903f14376d' && github.run_attempt == 1
+    if: github.repository == 'ccpcerp/ccpcerp' && github.event.before == 'e911deb58046d7eb756a73b32a32169deb33a1e2' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     env:
@@ -59,9 +59,9 @@ jobs:
           test "$GITHUB_REF" = "refs/heads/fix/phase1-department-dimension-2026-12-03"
           test "$RUNNER_ENVIRONMENT" = "github-hosted"
           test "$(git rev-parse HEAD)" = "$CCPC_DIMENSION_SOURCE_SHA"
-          test "$(git rev-parse HEAD^)" = "3abbbdb21b71b3e2bf58a2a6f33836903f14376d"
+          test "$(git rev-parse HEAD^)" = "e911deb58046d7eb756a73b32a32169deb33a1e2"
           test -z "$(git status --porcelain)"
-          git diff --exit-code "3abbbdb21b71b3e2bf58a2a6f33836903f14376d" HEAD -- . ':!.github/workflows/ccpc-department-dimension-disposable.yml'
+          git diff --exit-code "e911deb58046d7eb756a73b32a32169deb33a1e2" HEAD -- . ':!.github/workflows/ccpc-department-dimension-disposable.yml'
           git diff --exit-code "a584d775065a0706645733ba810c11defa8f9320" HEAD -- . ':!.github/workflows/ccpc-department-dimension-disposable.yml' ':!tests/ci_department_dimension_disposable.py'
           test "$(git hash-object ccpcerp/patches/v1_0/create_department_accounting_dimension.py)" = "983ca3ea184ab781d201a3c84433883a89a70e9b"
 
