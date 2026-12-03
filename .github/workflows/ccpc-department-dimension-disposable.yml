@@ -1,0 +1,231 @@
+# One owner-authorized synthetic test run on a dedicated review branch; no deployment.
+name: CCPC Department dimension - disposable database
+on:
+  push:
+    branches: [fix/phase1-department-dimension-2026-12-03]
+    paths: [.github/workflows/ccpc-department-dimension-disposable.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ccpc-department-dimension-disposable
+  cancel-in-progress: false
+
+jobs:
+  department-dimension:
+    if: github.repository == 'ccpcerp/ccpcerp' && github.event.before == '3abbbdb21b71b3e2bf58a2a6f33836903f14376d' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    env:
+      CI: "true"
+      BENCH_DIR: ${{ github.workspace }}/../ccpc-department-disposable-bench
+      TEST_SITE: ci-department-dimension.localhost
+      CCPC_DIMENSION_SOURCE_SHA: ${{ github.sha }}
+      CI_DB_ROOT_PASSWORD: ci-pr46-db-${{ github.run_id }}-${{ github.run_attempt }}
+      CI_ADMIN_PASSWORD: ci-pr46-admin-${{ github.run_id }}-${{ github.run_attempt }}
+
+    services:
+      mariadb:
+        image: mariadb:11.8
+        env:
+          MARIADB_ROOT_PASSWORD: ci-pr46-db-${{ github.run_id }}-${{ github.run_attempt }}
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=10s --health-timeout=5s --health-retries=12
+      redis-cache:
+        image: redis:7-alpine
+        ports:
+          - 13000:6379
+      redis-queue:
+        image: redis:7-alpine
+        ports:
+          - 11000:6379
+
+    steps:
+      - name: Checkout exact authorized review HEAD (no credential persistence)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify authorized one-time synthetic test source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = "refs/heads/fix/phase1-department-dimension-2026-12-03"
+          test "$RUNNER_ENVIRONMENT" = "github-hosted"
+          test "$(git rev-parse HEAD)" = "$CCPC_DIMENSION_SOURCE_SHA"
+          test "$(git rev-parse HEAD^)" = "3abbbdb21b71b3e2bf58a2a6f33836903f14376d"
+          test -z "$(git status --porcelain)"
+          git diff --exit-code "3abbbdb21b71b3e2bf58a2a6f33836903f14376d" HEAD -- . ':!.github/workflows/ccpc-department-dimension-disposable.yml'
+          git diff --exit-code "a584d775065a0706645733ba810c11defa8f9320" HEAD -- . ':!.github/workflows/ccpc-department-dimension-disposable.yml' ':!tests/ci_department_dimension_disposable.py'
+          test "$(git hash-object ccpcerp/patches/v1_0/create_department_accounting_dimension.py)" = "983ca3ea184ab781d201a3c84433883a89a70e9b"
+
+      - name: Provision Frappe v16-compatible disposable runner
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+
+      - name: Setup Node.js 24 for Frappe build dependencies
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Check installed runner prerequisites and install missing packages
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          set -euo pipefail
+          missing=()
+          for pkg in cron mariadb-client libmariadb-dev libmariadb-dev-compat pkg-config; do
+            if ! dpkg-query -W -f='${Status}\n' "$pkg" 2>/dev/null | grep -qx 'install ok installed'; then
+              missing+=("$pkg")
+            fi
+          done
+          if (( ${#missing[@]} )); then
+            printf 'Missing package: %s\n' "${missing[@]}"
+            echo "::group::Refresh APT indexes (bounded)"
+            sudo timeout --kill-after=15s 180s apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o DPkg::Lock::Timeout=30 -o APT::Update::Error-Mode=any update
+            echo "::endgroup::"
+            echo "::group::Install missing APT packages (bounded)"
+            sudo timeout --kill-after=15s 240s env DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o DPkg::Lock::Timeout=30 install -y --no-install-recommends "${missing[@]}"
+            echo "::endgroup::"
+          else
+            echo "PASS: all required APT packages already installed"
+          fi
+          command -v mariadb
+          command -v pkg-config
+
+      - name: Verify Yarn and install bench CLI
+        timeout-minutes: 6
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v yarn >/dev/null; then
+            timeout --kill-after=15s 120s npm install -g yarn@1.22.22 --fetch-retries=1 --fetch-timeout=30000
+          fi
+          yarn --version
+          timeout --kill-after=15s 180s python -m pip install --timeout 20 --retries 1 frappe-bench==5.31.1
+          bench --version
+
+      - name: Verify disposable MariaDB connectivity and collation
+        timeout-minutes: 2
+        shell: bash
+        run: |
+          set -euo pipefail
+          MYSQL_PWD="$CI_DB_ROOT_PASSWORD" timeout --kill-after=5s 30s mariadb --connect-timeout=10 --host=127.0.0.1 --user=root \
+            -e "SET GLOBAL character_set_server = 'utf8mb4'; SET GLOBAL collation_server = 'utf8mb4_unicode_ci'; SELECT VERSION();"
+
+      - name: Prepare clean pre-pinned source repositories before Bench or Yarn
+        shell: bash
+        run: |
+          set -euo pipefail
+          SOURCE_ROOT="$RUNNER_TEMP/ccpc-department-pinned-sources"
+          test ! -e "$SOURCE_ROOT"
+          mkdir -m 700 "$SOURCE_ROOT"
+
+          prepare_pin() {
+            local app="$1" remote="$2" sha="$3" ref="$4" source="$5"
+            local dir="$SOURCE_ROOT/$app"
+            git init --quiet "$dir"
+            git -C "$dir" remote add origin "$remote"
+            git -C "$dir" fetch --quiet --no-tags --depth=1 "$source" "$sha"
+            test "$(git -C "$dir" rev-parse FETCH_HEAD)" = "$sha"
+            git -C "$dir" switch --quiet --create "$ref" FETCH_HEAD
+            test "$(git -C "$dir" rev-parse HEAD)" = "$sha"
+            test -z "$(git -C "$dir" status --porcelain)"
+            test "$(git ls-remote --heads "file://$dir" "$ref" | cut -f1)" = "$sha"
+            echo "PASS: clean pre-pinned $app $sha ($ref)"
+          }
+
+          # These branch names exist only in disposable runner-local repositories.
+          prepare_pin frappe https://github.com/frappe/frappe.git 988e54f3c4c291e2077a83809663f123731abe76 version-16 https://github.com/frappe/frappe.git
+          prepare_pin erpnext https://github.com/frappe/erpnext.git 4048fb70e14d1843956fcdabb7c3cca75a1cbcdd version-16 https://github.com/frappe/erpnext.git
+          prepare_pin ccpcerp https://github.com/ccpcerp/ccpcerp.git "$CCPC_DIMENSION_SOURCE_SHA" ci-department-pinned "$GITHUB_WORKSPACE"
+
+      - name: Initialize Bench directly from exact pre-pinned source repositories
+        shell: bash
+        run: |
+          set -euo pipefail
+          SOURCE_ROOT="$RUNNER_TEMP/ccpc-department-pinned-sources"
+          test ! -e "$BENCH_DIR"
+          test "$(git -C "$SOURCE_ROOT/frappe" rev-parse HEAD)" = "988e54f3c4c291e2077a83809663f123731abe76"
+          test "$(git -C "$SOURCE_ROOT/erpnext" rev-parse HEAD)" = "4048fb70e14d1843956fcdabb7c3cca75a1cbcdd"
+          test "$(git -C "$SOURCE_ROOT/ccpcerp" rev-parse HEAD)" = "$CCPC_DIMENSION_SOURCE_SHA"
+
+          # Bench install_app can run Yarn even with --skip-assets.
+          # Clone the exact named local branch from the start; never switch
+          # an installed app's revision after Yarn has modified lockfiles.
+          bench init --frappe-path "file://$SOURCE_ROOT/frappe" --frappe-branch version-16 \
+            --skip-assets --skip-redis-config-generation --no-backups \
+            --python "$(command -v python)" "$BENCH_DIR"
+          cd "$BENCH_DIR"
+          test "$(git -C apps/frappe rev-parse HEAD)" = "988e54f3c4c291e2077a83809663f123731abe76"
+          bench set-config -g redis_cache redis://127.0.0.1:13000
+          bench set-config -g redis_queue redis://127.0.0.1:11000
+          bench set-config -g redis_socketio redis://127.0.0.1:11000
+          bench get-app --skip-assets --branch version-16 erpnext "file://$SOURCE_ROOT/erpnext"
+          test "$(git -C apps/erpnext rev-parse HEAD)" = "4048fb70e14d1843956fcdabb7c3cca75a1cbcdd"
+          bench get-app --skip-assets --branch ci-department-pinned ccpcerp "file://$SOURCE_ROOT/ccpcerp"
+          test "$(git -C apps/ccpcerp rev-parse HEAD)" = "$CCPC_DIMENSION_SOURCE_SHA"
+          bench setup requirements --dev
+          test "$(git -C apps/frappe rev-parse HEAD)" = "988e54f3c4c291e2077a83809663f123731abe76"
+          test "$(git -C apps/erpnext rev-parse HEAD)" = "4048fb70e14d1843956fcdabb7c3cca75a1cbcdd"
+          test "$(git -C apps/ccpcerp rev-parse HEAD)" = "$CCPC_DIMENSION_SOURCE_SHA"
+          echo "PASS: all three apps installed from exact pre-pinned source; no post-install checkout"
+
+      - name: Build assets only after all exact source pins are installed
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$BENCH_DIR"
+          test "$(git -C apps/frappe rev-parse HEAD)" = "988e54f3c4c291e2077a83809663f123731abe76"
+          test "$(git -C apps/erpnext rev-parse HEAD)" = "4048fb70e14d1843956fcdabb7c3cca75a1cbcdd"
+          test "$(git -C apps/ccpcerp rev-parse HEAD)" = "$CCPC_DIMENSION_SOURCE_SHA"
+          bench build
+          test "$(git -C apps/frappe rev-parse HEAD)" = "988e54f3c4c291e2077a83809663f123731abe76"
+          test "$(git -C apps/erpnext rev-parse HEAD)" = "4048fb70e14d1843956fcdabb7c3cca75a1cbcdd"
+          test "$(git -C apps/ccpcerp rev-parse HEAD)" = "$CCPC_DIMENSION_SOURCE_SHA"
+          # Only report generated tracked-file changes; never overwrite them.
+          git -C apps/frappe status --short
+          git -C apps/erpnext status --short
+          echo "PASS: independent disposable Frappe bench and exact source commit"
+
+      - name: Install synthetic Department Frappe/MariaDB test site only
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$BENCH_DIR"
+          test "$TEST_SITE" = "ci-department-dimension.localhost"
+          bench new-site "$TEST_SITE" --db-host 127.0.0.1 --db-port 3306 \
+            --db-root-username root --db-root-password "$CI_DB_ROOT_PASSWORD" \
+            --admin-password "$CI_ADMIN_PASSWORD"
+          bench --site "$TEST_SITE" install-app erpnext
+          bench --site "$TEST_SITE" install-app ccpcerp
+          echo "PASS: disposable synthetic Department site installed"
+
+      - name: Actual absent-state creation, queue check, idempotence and report SQL
+        shell: bash
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          cd "$BENCH_DIR/sites"
+          test "$GITHUB_ACTIONS" = "true"
+          test "$TEST_SITE" = "ci-department-dimension.localhost"
+          test "$(git -C ../apps/erpnext hash-object erpnext/accounts/doctype/accounting_dimension/accounting_dimension.py)" = "97985dcc80c37aad2f4f525f68ccca6eb4ef47bd"
+          log="$RUNNER_TEMP/ccpc-department-dimension.log"
+          "$BENCH_DIR/env/bin/python" -B "$BENCH_DIR/apps/ccpcerp/tests/ci_department_dimension_disposable.py" 2>&1 | tee "$log"
+          grep -Fxq 'PASS: synthetic site has missing Department posting prerequisite' "$log"
+          grep -Fxq 'PASS: native synchronous creation, 53 complete targets, no deferred queue job' "$log"
+          grep -Fxq 'PASS: second execution preserves dimension and field identities; no duplicate job' "$log"
+          grep -Fxq 'PASS: both actual material consumption SQL variants execute on empty synthetic data' "$log"
+
+      - name: Record test boundaries
+        if: always()
+        run: |
+          echo "Exact test head $CCPC_DIMENSION_SOURCE_SHA. Synthetic hosted-only MariaDB; no persistent site or real business data." >> "$GITHUB_STEP_SUMMARY"
+          echo "Direct repair execute twice with native controller, field/queue verification and both report SQL variants. Does not certify named-user access or production deployment." >> "$GITHUB_STEP_SUMMARY"
