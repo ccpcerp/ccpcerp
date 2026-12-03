@@ -72,6 +72,14 @@ def run():
         assert _queue_snapshot() == queued
         print("PASS: second execution preserves dimension and field identities; no duplicate job", flush=True)
 
+        # A fresh app install does not run CCPC's after_migrate setup. The
+        # production candidate already has these Withdrawal Slip link fields.
+        # Provision exactly that prerequisite in this synthetic site only.
+        from ccpcerp.setup import ensure_withdrawal_slip_stock_entry_fields
+        ensure_withdrawal_slip_stock_entry_fields()
+        frappe.db.commit()
+        assert repair._missing_fields(targets) == []
+
         from ccpcerp.ccpc_erp.report.ccpc_department_material_consumption import ccpc_department_material_consumption as report
         params = {
             "company": "__synthetic_no_matching_company__",
