@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   department-dimension:
-    if: github.repository == 'ccpcerp/ccpcerp' && github.event.before == 'e911deb58046d7eb756a73b32a32169deb33a1e2' && github.run_attempt == 1
+    if: github.repository == 'ccpcerp/ccpcerp' && github.event.before == '0804a02873d9ebaff0e9dc7699bc87fc65052e3d' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     env:
@@ -59,10 +59,11 @@ jobs:
           test "$GITHUB_REF" = "refs/heads/fix/phase1-department-dimension-2026-12-03"
           test "$RUNNER_ENVIRONMENT" = "github-hosted"
           test "$(git rev-parse HEAD)" = "$CCPC_DIMENSION_SOURCE_SHA"
-          test "$(git rev-parse HEAD^)" = "e911deb58046d7eb756a73b32a32169deb33a1e2"
+          test "$(git rev-parse HEAD^)" = "0804a02873d9ebaff0e9dc7699bc87fc65052e3d"
           test -z "$(git status --porcelain)"
-          git diff --exit-code "e911deb58046d7eb756a73b32a32169deb33a1e2" HEAD -- . ':!.github/workflows/ccpc-department-dimension-disposable.yml'
+          git diff --exit-code "0804a02873d9ebaff0e9dc7699bc87fc65052e3d" HEAD -- . ':!.github/workflows/ccpc-department-dimension-disposable.yml'
           git diff --exit-code "a584d775065a0706645733ba810c11defa8f9320" HEAD -- . ':!.github/workflows/ccpc-department-dimension-disposable.yml' ':!tests/ci_department_dimension_disposable.py'
+          test "$(git hash-object tests/ci_department_dimension_disposable.py)" = "ef5ef2f8ddbc2e916b1c03efbd6c67ee366da232"
           test "$(git hash-object ccpcerp/patches/v1_0/create_department_accounting_dimension.py)" = "983ca3ea184ab781d201a3c84433883a89a70e9b"
 
       - name: Provision Frappe v16-compatible disposable runner
@@ -220,6 +221,7 @@ jobs:
           log="$RUNNER_TEMP/ccpc-department-dimension.log"
           "$BENCH_DIR/env/bin/python" -B "$BENCH_DIR/apps/ccpcerp/tests/ci_department_dimension_disposable.py" 2>&1 | tee "$log"
           grep -Fxq 'PASS: synthetic site has missing Department posting prerequisite' "$log"
+          grep -Fxq 'PASS: registered post-model-sync patch handler recorded completion' "$log"
           grep -Fxq 'PASS: native synchronous creation, 53 complete targets, no deferred queue job' "$log"
           grep -Fxq 'PASS: second execution preserves dimension and field identities; no duplicate job' "$log"
           grep -Fxq 'PASS: both actual material consumption SQL variants execute on empty synthetic data' "$log"
@@ -228,4 +230,4 @@ jobs:
         if: always()
         run: |
           echo "Exact test head $CCPC_DIMENSION_SOURCE_SHA. Synthetic hosted-only MariaDB; no persistent site or real business data." >> "$GITHUB_STEP_SUMMARY"
-          echo "Direct repair execute twice with native controller, field/queue verification and both report SQL variants. Does not certify named-user access or production deployment." >> "$GITHUB_STEP_SUMMARY"
+          echo "Native patch handler completion and skip, direct repair idempotence, field/queue verification and both report SQL variants. Does not certify named-user access or production deployment." >> "$GITHUB_STEP_SUMMARY"
