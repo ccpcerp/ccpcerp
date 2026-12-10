@@ -51,9 +51,36 @@ def run():
         assert repair._budget_options().count("Department") == 0
         print("PASS: synthetic site has missing Department posting prerequisite", flush=True)
 
-        queued = _queue_snapshot()
-        repair.execute()
+        # Fresh install marks all app patches complete even though the
+        # Department prerequisite is absent. Model the pending upgrade patch
+        # on this exact disposable site, not a live migration or a live retry.
+        from frappe.modules import patch_handler
+
+        patch_name = "ccpcerp.patches.v1_0.create_department_accounting_dimension"
+        assert patch_handler.get_patches_from_app(
+            "ccpcerp", patch_handler.PatchType.post_model_sync
+        ).count(patch_name) == 1
+        assert patch_name not in patch_handler.get_patches_from_app(
+            "ccpcerp", patch_handler.PatchType.pre_model_sync
+        )
+        markers = frappe.get_all(
+            "Patch Log", filters={"patch": patch_name}, fields=["name", "skipped"]
+        )
+        assert len(markers) == 1 and markers[0].skipped == 0
+        # Remove only the fresh-install marker in the guarded synthetic DB.
+        # Never delete or reset a Patch Log on an existing operating site.
+        _guard()
+        frappe.db.delete("Patch Log", {"name": markers[0].name, "patch": patch_name})
         frappe.db.commit()
+        assert not patch_handler.executed(patch_name)
+        queued = _queue_snapshot()
+        assert patch_handler.run_single(patchmodule=patch_name)
+        completed = frappe.get_all(
+            "Patch Log", filters={"patch": patch_name}, fields=["name", "skipped"]
+        )
+        assert len(completed) == 1 and completed[0].skipped == 0
+        assert patch_handler.executed(patch_name) == completed[0].name
+        print("PASS: registered post-model-sync patch handler recorded completion", flush=True)
         assert repair._existing_dimension() is not None
         assert repair._missing_fields(targets) == []
         assert "department" in repair.get_accounting_dimensions()
@@ -63,6 +90,12 @@ def run():
 
         fields = _field_snapshot()
         dimensions = frappe.get_all("Accounting Dimension", fields=["name", "fieldname"], order_by="name")
+        # Native patch handler must skip a completed upgrade; direct repair
+        # on an already repaired site also remains an idempotent no-op.
+        assert patch_handler.run_single(patchmodule=patch_name)
+        assert frappe.get_all(
+            "Patch Log", filters={"patch": patch_name}, fields=["name", "skipped"]
+        ) == completed
         repair.execute()
         frappe.db.commit()
         assert _field_snapshot() == fields
