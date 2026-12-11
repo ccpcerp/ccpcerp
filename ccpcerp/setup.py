@@ -553,6 +553,7 @@ def after_migrate():
 	ensure_withdrawal_slip_stock_entry_fields()
 	ensure_withdrawal_slip_workflow()
 	backfill_withdrawal_slip_issue_qty()
+	ensure_equipment_import_permission()
 
 
 
@@ -1479,6 +1480,42 @@ def backfill_withdrawal_slip_issue_qty():
 				update_modified=False,
 			)
 
+
+
+def ensure_equipment_import_permission():
+	"""Reconcile only the approved import right when custom permissions override defaults."""
+	doctype = "Equipment Registry"
+	if not frappe.get_meta(doctype).allow_import:
+		frappe.throw("Equipment Registry import metadata is not enabled; review the installed schema and Property Setters.")
+
+	rows = frappe.get_all(
+		"Custom DocPerm",
+		filters={"parent": doctype},
+		fields=["name", "role", "permlevel", "if_owner", "read", "create", "write", "import"],
+	)
+	if not rows:
+		# The versioned standard DocPerm applies when there are no overrides.
+		return
+
+	managers = [
+		row for row in rows
+		if row.get("role") == "System Manager"
+		and row.get("permlevel") == 0
+		and not row.get("if_owner")
+	]
+	if len(managers) != 1:
+		frappe.throw("Equipment Registry custom import permissions require exactly one unrestricted level-zero System Manager row.")
+	manager = managers[0]
+	if any(row.get("import") for row in rows if row.name != manager.name):
+		frappe.throw("Unexpected Equipment Registry custom import permission; review manually without resetting role permissions.")
+	if not all(manager.get(right) for right in ("read", "create", "write")):
+		frappe.throw("Equipment Registry System Manager custom rights are incomplete; review manually.")
+
+	if not manager.get("import"):
+		frappe.db.set_value(
+			"Custom DocPerm", manager.name, "import", 1, update_modified=False
+		)
+		frappe.clear_cache(doctype=doctype)
 
 
 def _ensure_custom_permission(doctype, role, rights):
