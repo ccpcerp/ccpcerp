@@ -49,14 +49,25 @@ def _integer(value, multiplier=1):
 
 
 def read_original_issue(slip_name, voucher, row_name, *, allow_history=False):
-    """Lock in slip -> voucher -> child -> ledger order; no financial writes."""
+    """Same-company return contract remains unchanged."""
+    return _read_original_issue(slip_name, voucher, row_name, allow_history=allow_history)
+
+
+def _read_original_issue(slip_name, voucher, row_name, *, allow_history=False, billing_pair=None):
+    """Internal ledger evidence reader; billing must independently authorize its pair."""
+
     slips = frappe.db.sql(
         "SELECT name,company,requesting_company,status,source_warehouse FROM `tabWithdrawal Slip` "
         "WHERE name=%s FOR UPDATE", (slip_name,), as_dict=True)
     _require(len(slips) == 1, "Original Withdrawal Slip missing.")
     slip = slips[0]
-    _require(slip.company == slip.requesting_company and slip.status in
-             ("Fully Issued", "Issued with Shortage"), "Original same-company issued slip required.")
+    if billing_pair is None:
+        _require(slip.company == slip.requesting_company and slip.status in
+                 ("Fully Issued", "Issued with Shortage"), "Original same-company issued slip required.")
+    else:
+        _require(billing_pair == (slip.company, slip.requesting_company)
+                 and slip.company != slip.requesting_company and slip.status in
+                 ("Fully Issued", "Issued with Shortage"), "Original cross-company issued slip required.")
     entries = frappe.db.sql(
         "SELECT name,company,docstatus,purpose,withdrawal_slip,department FROM `tabStock Entry` "
         "WHERE withdrawal_slip=%s AND docstatus=1 FOR UPDATE",
