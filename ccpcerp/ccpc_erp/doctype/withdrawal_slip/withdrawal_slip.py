@@ -85,6 +85,40 @@ class WithdrawalSlip(Document):
 		self._validate_source_warehouse()
 		self._validate_requested_quantities()
 		self._validate_issue_tracking()
+		self._validate_posted_tracking_immutable()
+
+	def _validate_posted_tracking_immutable(self):
+		"""Only controlled posting services may change persisted issued/returned totals.
+
+		Lock the same parent as the issue and return services; compare current SQL
+		values rather than the potentially stale document-before-save snapshot.
+		The native posting services synchronize these fields directly in their
+		ledger transaction, not through an ordinary document save.
+		"""
+		previous = {}
+		if not self.is_new():
+			locked = frappe.db.sql(
+				"SELECT name FROM `tabWithdrawal Slip` WHERE name=%s FOR UPDATE",
+				(self.name,),
+			)
+			if len(locked) != 1:
+				frappe.throw(_("Withdrawal Slip no longer exists. Please reload."))
+			previous = {row.name: row for row in frappe.db.sql(
+				"SELECT name,issued_qty,returned_qty FROM `tabWithdrawal Slip Item` "
+				"WHERE parent=%s AND parenttype='Withdrawal Slip' AND parentfield='items' FOR UPDATE",
+				(self.name,), as_dict=True,
+			)}
+		seen = set()
+		for row in self.items or []:
+			old = previous.get(row.name)
+			if old:
+				seen.add(row.name)
+			if (flt(row.issued_qty) != flt(old.issued_qty if old else 0)
+					or flt(row.returned_qty) != flt(old.returned_qty if old else 0)):
+				frappe.throw(_("Issued and returned quantities are controlled by stock posting and cannot be edited directly."))
+		if any(name not in seen and (flt(row.issued_qty) or flt(row.returned_qty))
+			   for name,row in previous.items()):
+			frappe.throw(_("A Withdrawal Slip item with posted quantities cannot be removed."))
 
 	def _set_company_default(self):
 		if self.company:
