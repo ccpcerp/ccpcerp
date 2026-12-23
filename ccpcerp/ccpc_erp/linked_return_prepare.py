@@ -1,8 +1,8 @@
 """Internal return preparation: named authority and historical Finance proof.
 
-No whitelisted endpoint, no posting, no commit. Only first-return planning.
-Caller must hold one transaction through any eventual posting and verify
-prior return history; the original issue reader rejects recorded returns.
+No whitelisted endpoint, no posting, no commit.
+Caller must hold one transaction through posting and reconcile prior return
+history when using allow_history.
 """
 import frappe
 
@@ -96,11 +96,16 @@ def _verify_historical_finance(source):
             raise ReturnPolicyError(str(exc)) from exc
 
 
-def prepare_first_return(slip_name, voucher, row_name, requested_qty):
+def prepare_return_source(slip_name, voucher, row_name, *, allow_history=False):
     user = _require_named_actor()
-    source = read_original_issue(slip_name, voucher, row_name)
+    source = read_original_issue(slip_name, voucher, row_name, allow_history=allow_history)
     _assert_return_authority(source, user)
     _verify_historical_finance(source)
+    return source
+
+
+def prepare_first_return(slip_name, voucher, row_name, requested_qty):
+    source = prepare_return_source(slip_name, voucher, row_name)
     allocation = allocate_return(issued_qty=source.quantity, issue_cost_cents=source.cost_cents,
                                  returned_qty=0, returned_cost_cents=0,
                                  requested_qty=requested_qty)
