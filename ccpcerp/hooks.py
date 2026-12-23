@@ -93,7 +93,10 @@ doc_events = {
 		],
 		"before_update_after_submit": "ccpcerp.ccpc_erp.withdrawal_slip_stock.validate_submitted_issue_equipment_snapshot",
 		"on_submit": "ccpcerp.ccpc_erp.withdrawal_slip_stock.sync_withdrawal_slip_issue_status",
-		"on_cancel": "ccpcerp.ccpc_erp.withdrawal_slip_stock.sync_withdrawal_slip_issue_status",
+		"on_cancel": [
+			"ccpcerp.ccpc_erp.withdrawal_slip_stock.sync_withdrawal_slip_issue_status",
+			"ccpcerp.ccpc_erp.moving_average_cancel_bin.reconcile_latest_issue_bin",
+		],
 	},
 	"Purchase Invoice": {
 		"before_validate": "ccpcerp.ccpc_erp.equipment_costing.set_equipment_defaults",
