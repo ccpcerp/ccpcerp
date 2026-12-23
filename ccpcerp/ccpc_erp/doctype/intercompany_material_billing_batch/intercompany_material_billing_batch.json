@@ -28,7 +28,8 @@
   "approved_on",
   "column_break_approval",
   "sales_invoice",
-  "purchase_invoice"
+  "purchase_invoice",
+  "review_scope_key"
  ],
  "fields": [
   {
@@ -183,6 +184,15 @@
    "label": "Purchase Invoice",
    "options": "Purchase Invoice",
    "read_only": 1
+  },
+  {
+   "fieldname": "review_scope_key",
+   "fieldtype": "Data",
+   "label": "Review Scope Key",
+   "hidden": 1,
+   "read_only": 1,
+   "no_copy": 1,
+   "unique": 1
   }
  ],
  "index_web_pages_for_search": 1,
