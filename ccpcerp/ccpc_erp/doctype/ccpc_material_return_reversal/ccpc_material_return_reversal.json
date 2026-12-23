@@ -1,0 +1,134 @@
+{
+  "doctype": "DocType",
+  "name": "CCPC Material Return Reversal",
+  "module": "CCPC ERP",
+  "engine": "InnoDB",
+  "autoname": "field:request_id",
+  "allow_rename": 0,
+  "istable": 0,
+  "permissions": [],
+  "field_order": [
+    "request_id",
+    "material_return",
+    "withdrawal_slip",
+    "original_issue",
+    "company",
+    "compensation",
+    "compensation_row",
+    "reversed_qty",
+    "reversed_cost_cents",
+    "reversed_by",
+    "reversed_at",
+    "reason"
+  ],
+  "fields": [
+    {
+      "fieldname": "request_id",
+      "fieldtype": "Data",
+      "label": "Request Id",
+      "unique": 1,
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "material_return",
+      "fieldtype": "Link",
+      "label": "Material Return",
+      "options": "CCPC Material Return",
+      "unique": 1,
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "withdrawal_slip",
+      "fieldtype": "Link",
+      "label": "Withdrawal Slip",
+      "options": "Withdrawal Slip",
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "original_issue",
+      "fieldtype": "Link",
+      "label": "Original Issue",
+      "options": "Stock Entry",
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "company",
+      "fieldtype": "Link",
+      "label": "Company",
+      "options": "Company",
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "compensation",
+      "fieldtype": "Link",
+      "label": "Compensation",
+      "options": "Stock Entry",
+      "unique": 1,
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "compensation_row",
+      "fieldtype": "Data",
+      "label": "Compensation Row",
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "reversed_qty",
+      "fieldtype": "Int",
+      "label": "Reversed Qty",
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "reversed_cost_cents",
+      "fieldtype": "Int",
+      "label": "Reversed Cost Cents",
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "reversed_by",
+      "fieldtype": "Link",
+      "label": "Reversed By",
+      "options": "User",
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "reversed_at",
+      "fieldtype": "Datetime",
+      "label": "Reversed At",
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "reason",
+      "fieldtype": "Small Text",
+      "label": "Reason",
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1
+    }
+  ],
+  "sort_field": "creation",
+  "sort_order": "DESC",
+  "track_changes": 1
+}
