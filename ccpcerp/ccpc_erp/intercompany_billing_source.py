@@ -74,10 +74,10 @@ def read_billing_source(slip_name, voucher, row_name, issuing, requesting, perio
                            (voucher,slip_name),as_dict=True)
     _require(not returns and not reversals, "Cross-company return history requires separate billing review.")
     claims=frappe.db.sql(
-        "SELECT i.name FROM `tabIntercompany Material Billing Item` i "
-        "LEFT JOIN `tabIntercompany Material Billing Batch` b ON b.name=i.parent "
-        "WHERE i.stock_entry_detail=%s AND (i.parenttype!='Intercompany Material Billing Batch' "
-        "OR b.name IS NULL OR IFNULL(b.status,'')!='Cancelled') FOR UPDATE",
+        # Until cancellation/rebilling policy is verified, even cancelled or
+        # orphaned claims block reuse. Do not infer that a cancellation is safe.
+        "SELECT name FROM `tabIntercompany Material Billing Item` "
+        "WHERE stock_entry_detail=%s ORDER BY name FOR UPDATE",
         (row_name,),as_dict=True)
     _require(not claims, "Original issue row already claimed by a billing batch.")
     return BillingSource(slip_name,voucher,row_name,issuing,requesting,buyer_department,
