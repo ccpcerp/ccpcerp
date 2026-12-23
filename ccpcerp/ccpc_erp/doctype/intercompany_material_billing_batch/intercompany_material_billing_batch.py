@@ -37,6 +37,12 @@ _AUTHORIZED_WORKFLOW_TRANSITION = object()
 _WORKFLOW_TRANSITION_FLAG = "_intercompany_material_billing_workflow_transition"
 _AUTHORIZED_ITEM_REBUILD = object()
 _ITEM_REBUILD_FLAG = "_intercompany_material_billing_item_rebuild"
+_REVIEW_INSERT_TOKEN = object()
+
+
+def _is_controlled_review_insert(doc):
+    return doc.is_new() and doc.flags.get("_ccpc_billing_review_insert") is _REVIEW_INSERT_TOKEN
+
 
 
 def get_wrapped_database_errno(error):
@@ -134,11 +140,15 @@ class IntercompanyMaterialBillingBatch(Document):
         return persisted_rows[0], bool(item_rows)
 
     def before_validate(self):
-        _assert_billing_not_released()
+        if not _is_controlled_review_insert(self):
+            _assert_billing_not_released()
         self._set_billing_period()
 
     def validate(self):
-        _assert_billing_not_released()
+        if not _is_controlled_review_insert(self):
+            _assert_billing_not_released()
+        from ccpcerp.ccpc_erp.intercompany_batch_prepare import validate_review_insert
+        validate_review_insert(self)
         self._validate_companies()
         self._validate_billing_scope_immutability()
         self._validate_status_transition()
