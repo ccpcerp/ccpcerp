@@ -1,0 +1,222 @@
+{
+  "doctype": "DocType",
+  "name": "CCPC Material Return",
+  "module": "CCPC ERP",
+  "engine": "InnoDB",
+  "autoname": "field:request_id",
+  "allow_rename": 0,
+  "istable": 0,
+  "permissions": [],
+  "field_order": [
+    "request_id",
+    "withdrawal_slip",
+    "original_issue",
+    "original_issue_row",
+    "receipt",
+    "receipt_row",
+    "company",
+    "item_code",
+    "warehouse",
+    "department",
+    "expense_account",
+    "cost_center",
+    "equipment_at_issue",
+    "equipment_code_at_issue",
+    "item_group_at_issue",
+    "expense_revision",
+    "center_revision",
+    "returned_qty",
+    "returned_cost_cents",
+    "returned_by",
+    "returned_at"
+  ],
+  "fields": [
+    {
+      "fieldname": "request_id",
+      "fieldtype": "Data",
+      "label": "Request Id",
+      "unique": 1,
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "withdrawal_slip",
+      "fieldtype": "Link",
+      "label": "Withdrawal Slip",
+      "options": "Withdrawal Slip",
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "original_issue",
+      "fieldtype": "Link",
+      "label": "Original Issue",
+      "options": "Stock Entry",
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "original_issue_row",
+      "fieldtype": "Data",
+      "label": "Original Issue Row",
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "receipt",
+      "fieldtype": "Link",
+      "label": "Receipt",
+      "options": "Stock Entry",
+      "unique": 1,
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "receipt_row",
+      "fieldtype": "Data",
+      "label": "Receipt Row",
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "company",
+      "fieldtype": "Link",
+      "label": "Company",
+      "options": "Company",
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "item_code",
+      "fieldtype": "Link",
+      "label": "Item Code",
+      "options": "Item",
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "warehouse",
+      "fieldtype": "Link",
+      "label": "Warehouse",
+      "options": "Warehouse",
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "department",
+      "fieldtype": "Link",
+      "label": "Department",
+      "options": "Department",
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "expense_account",
+      "fieldtype": "Link",
+      "label": "Expense Account",
+      "options": "Account",
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "cost_center",
+      "fieldtype": "Link",
+      "label": "Cost Center",
+      "options": "Cost Center",
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "equipment_at_issue",
+      "fieldtype": "Link",
+      "label": "Equipment At Issue",
+      "options": "Equipment Registry",
+      "reqd": 0,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "equipment_code_at_issue",
+      "fieldtype": "Data",
+      "label": "Equipment Code At Issue",
+      "reqd": 0,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "item_group_at_issue",
+      "fieldtype": "Link",
+      "label": "Item Group At Issue",
+      "options": "Item Group",
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "expense_revision",
+      "fieldtype": "Link",
+      "label": "Expense Revision",
+      "options": "CCPC Expense Mapping Revision",
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "center_revision",
+      "fieldtype": "Link",
+      "label": "Center Revision",
+      "options": "CCPC Center Mapping Revision",
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "returned_qty",
+      "fieldtype": "Int",
+      "label": "Returned Qty",
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "returned_cost_cents",
+      "fieldtype": "Int",
+      "label": "Returned Cost Cents",
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "returned_by",
+      "fieldtype": "Link",
+      "label": "Returned By",
+      "options": "User",
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "returned_at",
+      "fieldtype": "Datetime",
+      "label": "Returned At",
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1
+    }
+  ],
+  "sort_field": "creation",
+  "sort_order": "DESC",
+  "track_changes": 1
+}
