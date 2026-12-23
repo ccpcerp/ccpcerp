@@ -314,9 +314,176 @@ function validate_issue_qty(frm, cdt, cdn) {
 	frappe.model.set_value(cdt, cdn, "issue_qty", requested);
 }
 
+const return_api = "ccpcerp.ccpc_erp.linked_return_api.";
+
+function can_open_material_returns(frm) {
+	return !frm.is_new() && ["Fully Issued", "Issued with Shortage"].includes(frm.doc.status)
+		&& frm.doc.company && frm.doc.company === frm.doc.requesting_company
+		&& (frm.doc.items || []).length === 1
+		&& !["Guest", "Administrator", frm.doc.owner].includes(frappe.session.user)
+		&& frappe.user_roles.includes("Stockroom Personnel");
+}
+
+function return_request_id() {
+	// getRandomValues works on ordinary LAN HTTP too. Never fall back to Math.random.
+	const bytes = new Uint8Array(16);
+	globalThis.crypto.getRandomValues(bytes);
+	return "return-" + Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+}
+
+function return_money(cents) {
+	return "PHP " + (Number(cents) / 100).toFixed(2);
+}
+
+async function open_material_returns(frm, action) {
+	if (!can_open_material_returns(frm) || frm.__ccpc_return_busy) return;
+	if (frm.is_dirty()) {
+		frappe.msgprint(__("Reload or save the Withdrawal Slip before opening material returns."));
+		return;
+	}
+	const slip = frm.doc.name;
+	frm.__ccpc_return_busy = true;
+	try {
+		const response = await frappe.call({
+			method: return_api + "get_return_context", type: "POST",
+			args: { withdrawal_slip: slip }, freeze: true,
+			freeze_message: __("Checking material return history...")
+		});
+		if (frm.doc.name !== slip || frm.is_dirty() || !can_open_material_returns(frm)) return;
+		const context = response_message(response);
+		if (!context || !Array.isArray(context.records) || !Number.isSafeInteger(context.remaining_qty)
+			|| !Number.isSafeInteger(context.unit_cost_cents)) throw new Error("Invalid return context");
+		if (action === "history") {
+			show_material_return_history(context);
+			return;
+		}
+		show_material_return_dialog(frm, slip, context, action);
+	} finally {
+		frm.__ccpc_return_busy = false;
+	}
+}
+
+function return_context_fields(context) {
+	return [
+		{fieldname: "item", label: __("Item"), fieldtype: "Data", read_only: 1, default: context.item_code},
+		{fieldname: "issued", label: __("Issued quantity"), fieldtype: "Int", read_only: 1, default: context.issued_qty},
+		{fieldname: "returned", label: __("Returned quantity (net)"), fieldtype: "Int", read_only: 1, default: context.returned_qty},
+		{fieldname: "remaining", label: __("Remaining return allowance"), fieldtype: "Int", read_only: 1, default: context.remaining_qty},
+		{fieldname: "cost", label: __("Original cost per unit"), fieldtype: "Data", read_only: 1, default: return_money(context.unit_cost_cents)}
+	];
+}
+
+function show_material_return_history(context) {
+	const dialog = new frappe.ui.Dialog({
+		title: __("Material Return History"),
+		fields: [...return_context_fields(context), {fieldname: "history", fieldtype: "HTML"}]
+	});
+	const wrapper = dialog.fields_dict.history.$wrapper.empty();
+	for (const record of context.records) {
+		// Text only: audit identifiers and document names are never interpolated as HTML.
+		$("<div>").addClass("mb-2").text([
+			record.name, record.receipt, __("Quantity: {0}", [record.quantity]),
+			return_money(record.cost_cents), record.reversed ? __("Reversed") : __("Active")
+		].join(" | ")).appendTo(wrapper);
+	}
+	if (!context.records.length) $("<div>").text(__("No material returns yet.")).appendTo(wrapper);
+	dialog.show();
+}
+
+function show_material_return_dialog(frm, slip, context, action) {
+	const reversing = action === "reverse";
+	const eligible = context.records.filter(r => r.can_reverse && !r.reversed);
+	if ((!reversing && context.remaining_qty <= 0) || (reversing && !eligible.length)) {
+		frappe.msgprint(reversing ? __("No return is eligible for reversal by your account.") : __("No remaining material quantity can be returned."));
+		return;
+	}
+	const fields = return_context_fields(context);
+	if (reversing) {
+		fields.push({fieldname: "material_return", label: __("Return to reverse"), fieldtype: "Select",
+			options: eligible.map(r => r.name), reqd: 1});
+		fields.push({fieldname: "reason", label: __("Reason for physical reversal"), fieldtype: "Small Text", reqd: 1});
+	} else {
+		fields.push({fieldname: "requested_qty", label: __("Quantity physically returned"), fieldtype: "Data", default: "1", reqd: 1});
+	}
+	const requestId = return_request_id();
+	let pending = false;
+	let attempted = false;
+	const dialog = new frappe.ui.Dialog({
+		title: reversing ? __("Reverse Material Return") : __("Return Materials"),
+		fields,
+		primary_action_label: reversing ? __("Confirm reversal") : __("Confirm return"),
+		primary_action(values) {
+			if (pending || attempted || frm.__ccpc_return_busy) return;
+			if (frm.doc.name !== slip || frm.is_dirty() || !can_open_material_returns(frm)) {
+				frappe.msgprint(__("Withdrawal Slip changed. Close this dialog and reload."));
+				return;
+			}
+			const args = {withdrawal_slip: slip, request_id: requestId};
+			let confirmation;
+			if (reversing) {
+				const record = eligible.find(r => r.name === values.material_return);
+				const reason = String(values.reason || "").trim();
+				if (!record || !reason || reason.length > 500) {
+					frappe.msgprint(__("Select an eligible return and enter a reason of 1–500 characters."));
+					return;
+				}
+				args.material_return = record.name;
+				args.reason = reason;
+				confirmation = __("Post a physical Material Issue of {0} unit(s) and restore {1} expense?", [record.quantity, return_money(record.cost_cents)]);
+			} else {
+				const raw = String(values.requested_qty || "").trim();
+				const qty = Number(raw);
+				if (!/^[1-9][0-9]*$/.test(raw) || !Number.isSafeInteger(qty) || qty > context.remaining_qty) {
+					frappe.msgprint(__("Enter a positive whole quantity within the remaining allowance."));
+					return;
+				}
+				args.requested_qty = qty;
+				confirmation = __("Receive {0} unit(s) into stock and credit {1} expense?", [qty, return_money(qty * context.unit_cost_cents)]);
+			}
+			pending = true;
+			frappe.confirm(confirmation, async () => {
+				if (attempted || frm.__ccpc_return_busy || frm.doc.name !== slip || frm.is_dirty() || !can_open_material_returns(frm)) {
+					pending = false;
+					return;
+				}
+				attempted = true;
+				frm.__ccpc_return_busy = true;
+				dialog.get_primary_btn().prop("disabled", true);
+				try {
+					const result = response_message(await frappe.call({
+						method: return_api + (reversing ? "submit_reversal" : "submit_return"), type: "POST", args,
+						freeze: true, freeze_message: __("Posting material transaction...")
+					}));
+					if (!result || !result.submitted || result.name !== requestId) throw new Error("Unconfirmed material posting");
+					dialog.hide();
+					if (frm.doc.name === slip) await frm.reload_doc();
+					frappe.show_alert({message: __("Material transaction {0} was submitted.", [result.name]), indicator: "green"});
+				} catch (error) {
+					// A lost response may follow a successful commit. Never generate a new
+					// request from this dialog or automatically retry an uncertain write.
+					dialog.hide();
+					frappe.msgprint(__("Posting was not confirmed. Reload the Withdrawal Slip and check Return History before trying again. Request: {0}", [requestId]));
+				} finally {
+					frm.__ccpc_return_busy = false;
+					pending = false;
+				}
+			}, () => { pending = false; });
+		}
+	});
+	dialog.show();
+}
+
+function add_material_return_buttons(frm) {
+	if (!can_open_material_returns(frm)) return;
+	for (const [label, action] of [["Return Materials", "return"], ["View Return History", "history"], ["Reverse Material Return", "reverse"]]) {
+		frm.add_custom_button(__(label), () => open_material_returns(frm, action), __("Stockroom"));
+	}
+}
+
 frappe.ui.form.on("Withdrawal Slip", {
 	refresh(frm) {
 		apply_form_permissions(frm);
+		add_material_return_buttons(frm);
 		if (can_create_material_issue(frm)) {
 			frm.add_custom_button(
 				__("Issue Materials"),
