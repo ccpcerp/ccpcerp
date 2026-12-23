@@ -2,8 +2,8 @@
 
 Internal adapter only: no whitelisted endpoint, no receipt posting, no commits.
 Caller owns transaction and must enforce named actor permissions. Future posting
-must also lock and reconcile prior return records; this adapter accepts only
-original issues without recorded returns.
+must also lock and reconcile prior return records when using allow_history.
+The default first-return path continues to reject any recorded return.
 """
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
@@ -48,7 +48,7 @@ def _integer(value, multiplier=1):
         raise ReturnPolicyError("Invalid source quantity or cost.") from exc
 
 
-def read_original_issue(slip_name, voucher, row_name):
+def read_original_issue(slip_name, voucher, row_name, *, allow_history=False):
     """Lock in slip -> voucher -> child -> ledger order; no financial writes."""
     slips = frappe.db.sql(
         "SELECT name,company,requesting_company,status,source_warehouse FROM `tabWithdrawal Slip` "
@@ -87,8 +87,11 @@ def read_original_issue(slip_name, voucher, row_name):
              "Original Withdrawal item mismatch.")
     child = children[0]
     qty = _integer(row.transfer_qty)
+    returned = _integer(child.returned_qty)
     _require(qty > 0 and _integer(child.issued_qty) == qty and
-             _integer(child.returned_qty) == 0 and _integer(child.net_used_qty) == qty,
+             0 <= returned <= qty and _integer(child.net_used_qty) == qty-returned,
+             "Original issue tracking mismatch.")
+    _require(allow_history or returned == 0,
              "Only original issue without recorded returns is supported.")
     item = frappe.db.get_value("Item",row.item_code,
                                ["is_stock_item","has_serial_no","has_batch_no","valuation_method"],as_dict=True)
