@@ -18,10 +18,7 @@ from ccpcerp.ccpc_erp.bc_issue_runtime import (
 	stamp_original_issue_posting,
 	validate_original_issue_b_c,
 )
-from ccpcerp.ccpc_erp.phase1_release_scope import (
-	Phase1ScopeError,
-	require_same_company_issue,
-)
+from ccpcerp.ccpc_erp.intercompany_issue_scope import require_issue_scope
 from ccpcerp.ccpc_erp.phase1_maintenance_use import PILOT_COMPANY, PILOT_ITEM_GROUP
 
 
@@ -56,11 +53,8 @@ EPSILON = 0.000001
 
 
 def _assert_phase1_same_company(slip):
-	"""Do not post a cross-Company Withdrawal during the Phase 1 rollout."""
-	try:
-		require_same_company_issue(slip.company, slip.requesting_company)
-	except Phase1ScopeError as exc:
-		frappe.throw(_(str(exc)), frappe.PermissionError)
+	"""Preserve default release denial; allow only explicit cross-company review scope."""
+	return require_issue_scope(slip)
 
 
 def _clear_withdrawal_slip_cache_after_commit():
