@@ -304,6 +304,12 @@ def protect_return_voucher(doc, method=None):
         return
     if doc.purpose == "Material Issue" and doc.get("withdrawal_slip"):
         frappe.db.sql("SELECT name FROM `tabWithdrawal Slip` WHERE name=%s FOR UPDATE",(doc.withdrawal_slip,))
+    if doc.purpose == "Material Issue":
+        claims = frappe.db.sql(
+            "SELECT name FROM `tabIntercompany Material Billing Item` "
+            "WHERE stock_entry=%s ORDER BY name FOR UPDATE",(doc.name,),as_dict=True)
+        if claims:
+            frappe.throw("Billing source claim exists; cancelling or editing this issue is not supported.")
     records = frappe.db.sql(
         "SELECT name FROM `tabCCPC Material Return` WHERE original_issue=%s OR receipt=%s FOR UPDATE",
         (doc.name,doc.name),as_dict=True)
