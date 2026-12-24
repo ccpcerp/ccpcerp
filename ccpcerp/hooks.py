@@ -127,6 +127,10 @@ doc_events = {
 		"before_rename": "ccpcerp.ccpc_erp.intercompany_invoice_drafts.protect_review_invoice",
 		"before_discard": "ccpcerp.ccpc_erp.intercompany_invoice_drafts.protect_review_invoice",
 	},
+	"Payment Entry": {
+		"before_validate": "ccpcerp.ccpc_erp.intercompany_payment_guard.lock_review_payment_allocations",
+		"before_submit": "ccpcerp.ccpc_erp.intercompany_payment_guard.lock_review_payment_allocations",
+	},
 	"Journal Entry": {
 		"before_validate": "ccpcerp.ccpc_erp.equipment_costing.set_equipment_defaults",
 		"validate": "ccpcerp.ccpc_erp.equipment_costing.validate_equipment_costing",
