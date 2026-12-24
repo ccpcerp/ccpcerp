@@ -33,8 +33,16 @@ class BillingSource:
 
 
 def read_billing_source(slip_name, voucher, row_name, issuing, requesting, period_start, period_end):
-    """Authorize and re-read original posted evidence; never reserve a source."""
-    require_billing_actor(PREPARER_ROLE, issuing, requesting)
+    """Authorize and re-read an unclaimed source for preparation."""
+    return _read_billing_source(slip_name, voucher, row_name, issuing, requesting,
+                                period_start, period_end)
+
+
+def _read_billing_source(slip_name, voucher, row_name, issuing, requesting, period_start, period_end,
+                         *, claimed_batch=None):
+    """Only a checker may revalidate an existing, exactly identified claim."""
+    from ccpcerp.ccpc_erp.intercompany_billing_authority import CHECKER_ROLE
+    require_billing_actor(CHECKER_ROLE if claimed_batch is not None else PREPARER_ROLE, issuing, requesting)
     source = _read_original_issue(slip_name, voucher, row_name, billing_pair=(issuing, requesting))
     _verify_historical_finance(source)
     slips = frappe.db.sql(
@@ -76,10 +84,17 @@ def read_billing_source(slip_name, voucher, row_name, issuing, requesting, perio
     claims=frappe.db.sql(
         # Until cancellation/rebilling policy is verified, even cancelled or
         # orphaned claims block reuse. Do not infer that a cancellation is safe.
-        "SELECT name FROM `tabIntercompany Material Billing Item` "
+        "SELECT name,parent,parenttype,parentfield,stock_entry,withdrawal_slip FROM `tabIntercompany Material Billing Item` "
         "WHERE stock_entry_detail=%s ORDER BY name FOR UPDATE",
         (row_name,),as_dict=True)
-    _require(not claims, "Original issue row already claimed by a billing batch.")
+    if claimed_batch is None:
+        _require(not claims, "Original issue row already claimed by a billing batch.")
+    else:
+        _require(len(claims)==1 and claims[0].parent==claimed_batch
+                 and claims[0].parenttype=="Intercompany Material Billing Batch"
+                 and claims[0].parentfield=="items" and claims[0].stock_entry==voucher
+                 and claims[0].withdrawal_slip==slip_name,
+                 "Original issue claim does not belong to the reviewed batch.")
     return BillingSource(slip_name,voucher,row_name,issuing,requesting,buyer_department,
                          source.department,source.item,source.quantity,source.cost_cents,unit,
                          str(posting),source.expense_revision,source.center_revision)
