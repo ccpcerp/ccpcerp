@@ -23,7 +23,9 @@
     "approved_by",
     "approved_at",
     "request_digest",
-    "approval_digest"
+    "approval_digest",
+    "credit_note",
+    "debit_note"
   ],
   "fields": [
     {
@@ -128,7 +130,7 @@
       "fieldname": "status",
       "fieldtype": "Select",
       "label": "Status",
-      "options": "Requested\nApproved",
+      "options": "Requested\nApproved\nDrafted",
       "reqd": 1,
       "read_only": 1,
       "no_copy": 1
@@ -162,6 +164,24 @@
       "label": "Approval Digest",
       "read_only": 1,
       "no_copy": 1
+    },
+    {
+      "fieldname": "credit_note",
+      "fieldtype": "Link",
+      "label": "Credit Note",
+      "options": "Sales Invoice",
+      "read_only": 1,
+      "no_copy": 1,
+      "unique": 1
+    },
+    {
+      "fieldname": "debit_note",
+      "fieldtype": "Link",
+      "label": "Debit Note",
+      "options": "Purchase Invoice",
+      "read_only": 1,
+      "no_copy": 1,
+      "unique": 1
     }
   ],
   "sort_field": "creation",
