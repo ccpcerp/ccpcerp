@@ -184,6 +184,7 @@ def create_paired_invoice_drafts(name):
 
 
 _POST_PAIR_TOKEN = object()
+_CORRECTION_DRAFT_TOKEN = object()
 
 
 def protect_review_invoice(doc, method=None, *args, **kwargs):
@@ -193,6 +194,15 @@ def protect_review_invoice(doc, method=None, *args, **kwargs):
         return
     rows=frappe.db.sql("SELECT name FROM `tabIntercompany Material Billing Batch` WHERE "+
                       field+"=%s ORDER BY name FOR UPDATE",(doc.name,),as_dict=True)
+    # Protect a persisted correction note even if its caller clears return_against.
+    # During pre-schema review/upgrade the original invoice guard still applies.
+    if frappe.db.table_exists("CCPC Billing Correction Request"):
+        note_field="credit_note" if doc.doctype=="Sales Invoice" else "debit_note"
+        if frappe.db.has_column("CCPC Billing Correction Request",note_field):
+            notes=frappe.db.sql("SELECT name FROM `tabCCPC Billing Correction Request` WHERE "+
+                                note_field+"=%s ORDER BY name FOR UPDATE",(doc.name,))
+            if notes:
+                frappe.throw("Paired correction note is protected.",frappe.PermissionError)
     # Native return invoices and external intercompany mapping must not
     # create an untracked adjustment against a protected original. This
     # check is independent of the site review opt-in.
@@ -201,6 +211,12 @@ def protect_review_invoice(doc, method=None, *args, **kwargs):
         protected=frappe.db.sql("SELECT name FROM `tabIntercompany Material Billing Batch` WHERE "+
                                 field+"=%s ORDER BY name FOR UPDATE",(against,),as_dict=True)
         if protected:
+            if (len(protected)==1 and doc.flags.get("_ccpc_correction_draft_token") is _CORRECTION_DRAFT_TOKEN
+                    and doc.flags.get("_ccpc_correction_original")==against
+                    and doc.is_new() and doc.docstatus==0 and doc.get("is_return")
+                    and not doc.get("update_stock") and not doc.get("inter_company_invoice_reference")
+                    and method=="before_validate"):
+                return
             frappe.throw("Direct return against a paired billing invoice is disabled; use controlled correction.",
                          frappe.PermissionError)
     reference=doc.get("inter_company_invoice_reference")
