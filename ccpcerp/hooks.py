@@ -102,10 +102,30 @@ doc_events = {
 			"ccpcerp.ccpc_erp.moving_average_cancel_bin.reconcile_latest_issue_bin",
 		],
 	},
+	"Sales Invoice": {
+		"before_validate": "ccpcerp.ccpc_erp.intercompany_invoice_drafts.protect_review_invoice",
+		"before_submit": "ccpcerp.ccpc_erp.intercompany_invoice_drafts.protect_review_invoice",
+		"before_cancel": "ccpcerp.ccpc_erp.intercompany_invoice_drafts.protect_review_invoice",
+		"before_update_after_submit": "ccpcerp.ccpc_erp.intercompany_invoice_drafts.protect_review_invoice",
+		"on_trash": "ccpcerp.ccpc_erp.intercompany_invoice_drafts.protect_review_invoice",
+		"before_rename": "ccpcerp.ccpc_erp.intercompany_invoice_drafts.protect_review_invoice",
+		"before_discard": "ccpcerp.ccpc_erp.intercompany_invoice_drafts.protect_review_invoice",
+	},
 	"Purchase Invoice": {
-		"before_validate": "ccpcerp.ccpc_erp.equipment_costing.set_equipment_defaults",
+		"before_validate": [
+			"ccpcerp.ccpc_erp.intercompany_invoice_drafts.protect_review_invoice",
+			"ccpcerp.ccpc_erp.equipment_costing.set_equipment_defaults",
+		],
 		"validate": "ccpcerp.ccpc_erp.equipment_costing.validate_equipment_costing",
-		"before_submit": "ccpcerp.ccpc_erp.equipment_costing.validate_equipment_costing",
+		"before_submit": [
+			"ccpcerp.ccpc_erp.intercompany_invoice_drafts.protect_review_invoice",
+			"ccpcerp.ccpc_erp.equipment_costing.validate_equipment_costing",
+		],
+		"before_cancel": "ccpcerp.ccpc_erp.intercompany_invoice_drafts.protect_review_invoice",
+		"before_update_after_submit": "ccpcerp.ccpc_erp.intercompany_invoice_drafts.protect_review_invoice",
+		"on_trash": "ccpcerp.ccpc_erp.intercompany_invoice_drafts.protect_review_invoice",
+		"before_rename": "ccpcerp.ccpc_erp.intercompany_invoice_drafts.protect_review_invoice",
+		"before_discard": "ccpcerp.ccpc_erp.intercompany_invoice_drafts.protect_review_invoice",
 	},
 	"Journal Entry": {
 		"before_validate": "ccpcerp.ccpc_erp.equipment_costing.set_equipment_defaults",
