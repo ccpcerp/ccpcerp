@@ -29,7 +29,8 @@
   "column_break_approval",
   "sales_invoice",
   "purchase_invoice",
-  "review_scope_key"
+  "review_scope_key",
+  "review_approval_digest"
  ],
  "fields": [
   {
@@ -193,6 +194,14 @@
    "read_only": 1,
    "no_copy": 1,
    "unique": 1
+  },
+  {
+   "fieldname": "review_approval_digest",
+   "label": "Review Approval Digest",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1,
+   "no_copy": 1
   }
  ],
  "index_web_pages_for_search": 1,
