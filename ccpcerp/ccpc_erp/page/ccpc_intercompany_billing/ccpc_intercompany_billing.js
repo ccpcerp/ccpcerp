@@ -28,6 +28,13 @@ function ccpcBillingActions(context, role, user) {
     return [];
 }
 
+function ccpcBillingRequestId(cryptoProvider) {
+    // getRandomValues also works on HTTP LAN sites; never use Math.random.
+    const bytes=new Uint8Array(16);
+    cryptoProvider.getRandomValues(bytes);
+    return Array.from(bytes, byte=>byte.toString(16).padStart(2,"0")).join("");
+}
+
 function ccpcBillingMoney(cents) {
     if (!Number.isSafeInteger(cents)) return "—";
     return new Intl.NumberFormat("en-PH", {style: "currency", currency: "PHP"}).format(cents / 100);
@@ -175,8 +182,8 @@ if (typeof frappe !== "undefined") {
                         args.reason=reason.val().trim();
                         if (args.reason.length<8 || args.reason.length>500) return frappe.msgprint(__("Enter a reason of 8–500 characters."));
                         // Server unique batch/request constraints are the final replay protection.
-                        if (!window.crypto?.randomUUID) return frappe.msgprint(__("A secure browser context is required for request identifiers."));
-                        args.request_id=window.crypto.randomUUID();
+                        if (!window.crypto?.getRandomValues) return frappe.msgprint(__("Secure random request identifiers are unavailable in this browser."));
+                        args.request_id=ccpcBillingRequestId(window.crypto);
                     }
                     if (date) {
                         args.posting_date=date.val();
@@ -199,4 +206,4 @@ if (typeof frappe !== "undefined") {
         $(wrapper).on("show",()=>{ if (!busy) invalidate(); });
     };
 }
-if (typeof module !== "undefined") module.exports={ccpcBillingActions,ccpcBillingMoney};
+if (typeof module !== "undefined") module.exports={ccpcBillingActions,ccpcBillingMoney,ccpcBillingRequestId};
