@@ -25,7 +25,9 @@
     "request_digest",
     "approval_digest",
     "credit_note",
-    "debit_note"
+    "debit_note",
+    "posted_by",
+    "posted_at"
   ],
   "fields": [
     {
@@ -130,7 +132,7 @@
       "fieldname": "status",
       "fieldtype": "Select",
       "label": "Status",
-      "options": "Requested\nApproved\nDrafted",
+      "options": "Requested\nApproved\nDrafted\nPosted",
       "reqd": 1,
       "read_only": 1,
       "no_copy": 1
@@ -182,6 +184,21 @@
       "read_only": 1,
       "no_copy": 1,
       "unique": 1
+    },
+    {
+      "fieldname": "posted_by",
+      "label": "Posted By",
+      "fieldtype": "Link",
+      "options": "User",
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "posted_at",
+      "label": "Posted At",
+      "fieldtype": "Datetime",
+      "read_only": 1,
+      "no_copy": 1
     }
   ],
   "sort_field": "creation",
