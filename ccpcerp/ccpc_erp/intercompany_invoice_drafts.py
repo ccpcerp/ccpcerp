@@ -1,0 +1,145 @@
+"""Controlled paired invoice drafts; no GL posting or tax policy activation."""
+from uuid import uuid4
+
+import frappe
+from frappe.utils import getdate, now_datetime
+
+from ccpcerp.ccpc_erp.intercompany_billing_authority import (
+    CHECKER_ROLE, require_billing_actor, require_distinct_billing_review,
+)
+from ccpcerp.ccpc_erp.intercompany_batch_prepare import BATCH, _scope, _rows, _validate_rows
+from ccpcerp.ccpc_erp.intercompany_batch_approval import approval_digest
+from ccpcerp.ccpc_erp.linked_return_source import _integer, _require
+
+
+def _approved(name):
+    initial=frappe.db.get_value(BATCH,name,["issuing_company","requesting_company","billing_month"],as_dict=True)
+    _require(initial is not None,"Monthly billing batch missing.")
+    issuing,requesting=initial.issuing_company,initial.requesting_company
+    checker=require_billing_actor(CHECKER_ROLE,issuing,requesting)
+    pairs=frappe.conf.get("ccpc_intercompany_invoice_draft_review_pairs")
+    if type(pairs) is not list or [issuing,requesting] not in pairs:
+        frappe.throw("Paired invoice draft review is disabled for this Company pair.",frappe.PermissionError)
+    start,end,key=_scope(issuing,requesting,initial.billing_month,claimed_batch=name)
+    doc=frappe.get_doc(BATCH,name,for_update=True)
+    _require((doc.issuing_company,doc.requesting_company,getdate(doc.billing_month))==(issuing,requesting,start)
+             and doc.review_scope_key==key and getdate(doc.period_start)==start
+             and getdate(doc.period_end)==end,"Persisted monthly billing scope mismatch.")
+    _require(doc.status=="Approved" and doc.docstatus==0 and doc.approved_by==checker
+             and doc.finalized_by==checker and doc.approved_on and doc.finalized_on==doc.approved_on,
+             "Approved batch and original Finance checker required.")
+    require_distinct_billing_review(doc.owner,checker)
+    _require(getdate(now_datetime())>end and getdate(doc.approved_on)>end,
+             "Billing month must end before invoice preparation.")
+    _require(not doc.sales_invoice and not doc.purchase_invoice,"Paired invoices already exist.")
+    expected=_rows(issuing,requesting,start,end,claimed_batch=name)
+    _validate_rows(doc,expected)
+    total=sum(_integer(row["frozen_basic_amount"],100) for row in expected)
+    _require(_integer(doc.line_count)==len(expected) and _integer(doc.total_amount,100)==total,
+             "Persisted draft totals mismatch.")
+    _require(doc.review_approval_digest==approval_digest(name,key,doc.owner,checker,doc.approved_on,total,expected),
+             "Approved billing evidence fingerprint mismatch.")
+    return doc,total
+
+
+def _defaults(doc,company):
+    defaults=doc._get_company_invoice_defaults(company)
+    _require(defaults.currency=="PHP","Invoice review requires PHP.")
+    for account in sorted((defaults.receivable_account,defaults.payable_account,
+                           defaults.expense_account,defaults.income_account)):
+        rows=frappe.db.sql("SELECT name,company,disabled,is_group,account_currency FROM `tabAccount` WHERE name=%s FOR UPDATE",
+                           (account,),as_dict=True)
+        _require(len(rows)==1 and rows[0].name==account and rows[0].company==company
+                 and not rows[0].disabled and not rows[0].is_group and rows[0].account_currency=="PHP",
+                 "Invoice Account is not an enabled PHP ledger.")
+    centers=frappe.db.sql("SELECT name,company,disabled,is_group FROM `tabCost Center` WHERE name=%s FOR UPDATE",
+                          (defaults.cost_center,),as_dict=True)
+    _require(len(centers)==1 and centers[0].company==company and not centers[0].disabled and not centers[0].is_group,
+             "Invoice Cost Center is not eligible.")
+    return defaults
+
+
+def _party(doc,kind,represented,transacting,account):
+    field="is_internal_customer" if kind=="Customer" else "is_internal_supplier"
+    rows=frappe.db.sql("SELECT name FROM "+chr(96)+"tab"+kind+chr(96)+
+                       " WHERE "+field+"=1 AND represents_company=%s AND disabled=0 ORDER BY name FOR UPDATE",
+                       (represented,),as_dict=True)
+    _require(len(rows)==1,"Exactly one enabled internal invoice party required.")
+    party=frappe.get_doc(kind,rows[0].name,for_update=True)
+    _require(any(row.company==transacting for row in party.get("companies",[])),
+             "Internal party does not permit transacting Company.")
+    accounts=[row for row in party.get("accounts",[]) if row.company==transacting]
+    _require(len(accounts)==1 and accounts[0].account==account,"Internal party account mismatch.")
+    party.check_permission("read")
+    return party.name
+
+
+def _check_invoice(batch,invoice,defaults,total,party):
+    sales=invoice.doctype=="Sales Invoice"
+    batch._validate_generated_invoice(invoice)
+    _require(invoice.company==(batch.issuing_company if sales else batch.requesting_company)
+             and invoice.get("customer" if sales else "supplier")==party
+             and invoice.get("debit_to" if sales else "credit_to")==
+                 (defaults.receivable_account if sales else defaults.payable_account)
+             and invoice.currency=="PHP" and _integer(invoice.conversion_rate,100)==100
+             and getdate(invoice.posting_date)==getdate(batch.period_end)
+             and not invoice.get("is_return") and not invoice.get("is_paid")
+             and not invoice.get("taxes") and not invoice.get("advances") and not invoice.get("payments")
+             and not invoice.get("taxes_and_charges"),"Generated invoice header mismatch.")
+    for field in ("net_total","grand_total","base_net_total","base_grand_total"):
+        _require(_integer(invoice.get(field),100)==total,"Generated invoice total mismatch: "+field)
+    _require(len(invoice.items)==len(batch.items),"Generated invoice source count mismatch.")
+    for row,source in zip(invoice.items,batch.items):
+        _require(row.item_code==source.item_code and row.uom==source.stock_uom
+                 and _integer(row.qty)==_integer(source.quantity) and _integer(row.conversion_factor,100)==100
+                 and _integer(row.rate,100)==_integer(source.frozen_basic_rate,100)
+                 and _integer(row.net_amount,100)==_integer(source.frozen_basic_amount,100)
+                 and row.get("income_account" if sales else "expense_account")==
+                     (defaults.income_account if sales else defaults.expense_account)
+                 and row.cost_center==defaults.cost_center
+                 and (sales or row.department==source.requesting_department),
+                 "Generated invoice row differs from approved source.")
+
+
+def create_paired_invoice_drafts(name):
+    """Generate two protected native drafts in one caller-owned transaction."""
+    batch,total=_approved(name)
+    issuer=_defaults(batch,batch.issuing_company)
+    buyer=_defaults(batch,batch.requesting_company)
+    customer=_party(batch,"Customer",batch.requesting_company,batch.issuing_company,issuer.receivable_account)
+    supplier=_party(batch,"Supplier",batch.issuing_company,batch.requesting_company,buyer.payable_account)
+    savepoint="ccpc_draft_pair_"+uuid4().hex
+    frappe.db.savepoint(savepoint)
+    try:
+        sales=batch._build_sales_invoice(customer,issuer)
+        sales.set_posting_time=1
+        sales.insert(ignore_permissions=True)
+        _check_invoice(batch,sales,issuer,total,customer)
+        purchase=batch._build_purchase_invoice(supplier,buyer,sales.name)
+        purchase.set_posting_time=1
+        purchase.insert(ignore_permissions=True)
+        _check_invoice(batch,purchase,buyer,total,supplier)
+        sales.inter_company_invoice_reference=purchase.name
+        sales.save(ignore_permissions=True)
+        _check_invoice(batch,sales,issuer,total,customer)
+        _require(sales.inter_company_invoice_reference==purchase.name
+                 and purchase.inter_company_invoice_reference==sales.name,"Invoice reciprocal link mismatch.")
+        frappe.db.set_value(BATCH,name,dict(sales_invoice=sales.name,purchase_invoice=purchase.name))
+        frappe.clear_document_cache(BATCH,name)
+    except Exception:
+        frappe.db.rollback(save_point=savepoint)
+        frappe.clear_document_cache(BATCH,name)
+        raise
+    return dict(sales_invoice=sales.name,purchase_invoice=purchase.name)
+
+
+def protect_review_invoice(doc, method=None, *args, **kwargs):
+    """Block ordinary mutation/submission of generated review drafts."""
+    field={"Sales Invoice":"sales_invoice","Purchase Invoice":"purchase_invoice"}.get(doc.doctype)
+    if not field or not doc.name:
+        return
+    rows=frappe.db.sql("SELECT name FROM `tabIntercompany Material Billing Batch` WHERE "+
+                      field+"=%s ORDER BY name FOR UPDATE",(doc.name,),as_dict=True)
+    if rows:
+        frappe.throw("Paired review invoice is protected; posting and correction require a separate reviewed service.",
+                     frappe.PermissionError)
