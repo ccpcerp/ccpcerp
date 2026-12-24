@@ -74,7 +74,41 @@ def _party(doc,kind,represented,transacting,account):
     return party.name
 
 
-def _check_invoice(batch,invoice,defaults,total,party):
+def _recharge_item(batch):
+    """Explicit non-stock recharge master; never alter the actual stock Item."""
+    code=frappe.conf.get("ccpc_intercompany_recharge_review_item")
+    _require(isinstance(code,str) and bool(code) and code==code.strip(),
+             "Explicit non-stock recharge Item is required.")
+    rows=frappe.db.sql(
+        "SELECT name,stock_uom,disabled,is_stock_item,is_fixed_asset,is_sales_item,is_purchase_item,"
+        "has_serial_no,has_batch_no FROM `tabItem` WHERE name=%s FOR UPDATE",
+        (code,),as_dict=True)
+    _require(len(rows)==1 and rows[0].name==code and not any(rows[0].get(field) for field in
+             ("disabled","is_stock_item","is_fixed_asset","has_serial_no","has_batch_no"))
+             and rows[0].is_sales_item and rows[0].is_purchase_item,
+             "Recharge Item must be an enabled non-stock sales and purchase Item.")
+    _require(all(row.stock_uom==rows[0].stock_uom and row.item_code!=code for row in batch.items),
+             "Recharge Item UOM must match every original material source.")
+    frappe.get_doc("Item",code).check_permission("read")
+    return code
+
+
+def _description(source):
+    from html import escape
+    return escape("Material recharge | Item: "+source.item_code+
+                  " | Withdrawal Slip: "+source.withdrawal_slip+
+                  " | Stock Entry: "+source.stock_entry+
+                  " | Source row: "+source.stock_entry_detail)
+
+
+def _apply_recharge(batch,invoice,code):
+    _require(len(invoice.items)==len(batch.items),"Generated invoice source count mismatch.")
+    for row,source in zip(invoice.items,batch.items):
+        row.item_code=code
+        row.description=_description(source)
+
+
+def _check_invoice(batch,invoice,defaults,total,party,code):
     sales=invoice.doctype=="Sales Invoice"
     batch._validate_generated_invoice(invoice)
     _require(invoice.company==(batch.issuing_company if sales else batch.requesting_company)
@@ -90,20 +124,28 @@ def _check_invoice(batch,invoice,defaults,total,party):
         _require(_integer(invoice.get(field),100)==total,"Generated invoice total mismatch: "+field)
     _require(len(invoice.items)==len(batch.items),"Generated invoice source count mismatch.")
     for row,source in zip(invoice.items,batch.items):
-        _require(row.item_code==source.item_code and row.uom==source.stock_uom
-                 and _integer(row.qty)==_integer(source.quantity) and _integer(row.conversion_factor,100)==100
-                 and _integer(row.rate,100)==_integer(source.frozen_basic_rate,100)
-                 and _integer(row.net_amount,100)==_integer(source.frozen_basic_amount,100)
-                 and row.get("income_account" if sales else "expense_account")==
-                     (defaults.income_account if sales else defaults.expense_account)
-                 and row.cost_center==defaults.cost_center
-                 and (sales or row.department==source.requesting_department),
-                 "Generated invoice row differs from approved source.")
+        checks={
+            "recharge_item":row.item_code==code,
+            "source_description":row.description==_description(source),
+            "uom":row.uom==source.stock_uom,
+            "quantity":_integer(row.qty)==_integer(source.quantity),
+            "conversion_factor":_integer(row.conversion_factor,100)==100,
+            "rate":_integer(row.rate,100)==_integer(source.frozen_basic_rate,100),
+            "net_amount":_integer(row.net_amount,100)==_integer(source.frozen_basic_amount,100),
+            "account":row.get("income_account" if sales else "expense_account")==
+                (defaults.income_account if sales else defaults.expense_account),
+            "cost_center":row.cost_center==defaults.cost_center,
+            "department":sales or row.department==source.requesting_department,
+        }
+        # Fixed field labels only. Never print master names or financial data.
+        for field,ok in checks.items():
+            _require(ok,"Generated invoice row mismatch: "+field)
 
 
 def create_paired_invoice_drafts(name):
     """Generate two protected native drafts in one caller-owned transaction."""
     batch,total=_approved(name)
+    code=_recharge_item(batch)
     issuer=_defaults(batch,batch.issuing_company)
     buyer=_defaults(batch,batch.requesting_company)
     customer=_party(batch,"Customer",batch.requesting_company,batch.issuing_company,issuer.receivable_account)
@@ -112,16 +154,18 @@ def create_paired_invoice_drafts(name):
     frappe.db.savepoint(savepoint)
     try:
         sales=batch._build_sales_invoice(customer,issuer)
+        _apply_recharge(batch,sales,code)
         sales.set_posting_time=1
         sales.insert(ignore_permissions=True)
-        _check_invoice(batch,sales,issuer,total,customer)
+        _check_invoice(batch,sales,issuer,total,customer,code)
         purchase=batch._build_purchase_invoice(supplier,buyer,sales.name)
+        _apply_recharge(batch,purchase,code)
         purchase.set_posting_time=1
         purchase.insert(ignore_permissions=True)
-        _check_invoice(batch,purchase,buyer,total,supplier)
+        _check_invoice(batch,purchase,buyer,total,supplier,code)
         sales.inter_company_invoice_reference=purchase.name
         sales.save(ignore_permissions=True)
-        _check_invoice(batch,sales,issuer,total,customer)
+        _check_invoice(batch,sales,issuer,total,customer,code)
         _require(sales.inter_company_invoice_reference==purchase.name
                  and purchase.inter_company_invoice_reference==sales.name,"Invoice reciprocal link mismatch.")
         frappe.db.set_value(BATCH,name,dict(sales_invoice=sales.name,purchase_invoice=purchase.name))
