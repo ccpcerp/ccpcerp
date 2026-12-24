@@ -13,8 +13,8 @@ PREPARER_ROLE = "CCPC Billing Preparer"
 CHECKER_ROLE = "Finance Controller"
 
 
-def require_billing_actor(role, issuing_company, requesting_company):
-    """Require a named enabled user, explicit role and BOTH Company grants."""
+def require_named_billing_role(role):
+    """Require a named enabled user and explicit billing role."""
     actor = frappe.session.user
     if (
         not isinstance(actor, str)
@@ -50,6 +50,12 @@ def require_billing_actor(role, issuing_company, requesting_company):
             exc=frappe.PermissionError,
         )
 
+    return actor
+
+
+def require_billing_actor(role, issuing_company, requesting_company):
+    """Require a named enabled user, explicit role and BOTH Company grants."""
+    actor = require_named_billing_role(role)
     if (any(not isinstance(c, str) or not c or c != c.strip()
             for c in (issuing_company, requesting_company))
             or issuing_company == requesting_company):
