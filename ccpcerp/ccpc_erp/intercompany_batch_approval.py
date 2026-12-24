@@ -44,18 +44,7 @@ def approve_monthly_batch(name):
     total=sum(_integer(row["frozen_basic_amount"],100) for row in expected)
     _require(_integer(doc.line_count)==len(expected) and _integer(doc.total_amount,100)==total,
              "Persisted draft totals mismatch.")
-    # Hash the exact verified frozen source membership and values. Monetary
-    # values are canonical integer cents, not floating point JSON numbers.
-    numeric={"quantity":1,"frozen_basic_rate":100,"frozen_basic_amount":100,
-             "valuation_rate_snapshot":100,"amount_snapshot":100}
-    payload={
-        "batch":name,"scope":key,"maker":doc.owner,"checker":checker,
-        "approved_on":str(now),"total_cents":total,
-        "rows":[{field:(_integer(value,numeric[field]) if field in numeric else str(value or ""))
-                 for field,value in row.items()} for row in expected],
-    }
-    digest=hashlib.sha256(json.dumps(payload,ensure_ascii=False,sort_keys=True,
-                                     separators=(",",":")).encode("utf-8")).hexdigest()
+    digest=approval_digest(name,key,doc.owner,checker,now,total,expected)
     # The header and child rows are already locked. Update only the approval
     # audit fields and status; the legacy controller still denies direct saves,
     # invoice methods and deletion. Do not rewrite any frozen child row.
@@ -64,3 +53,18 @@ def approve_monthly_batch(name):
     frappe.db.set_value(BATCH,name,values)
     frappe.clear_document_cache(BATCH,name)
     return digest
+
+
+def approval_digest(name,key,maker,checker,approved_on,total,expected):
+    # Hash the exact verified frozen source membership and values. Monetary
+    # values are canonical integer cents, not floating point JSON numbers.
+    numeric={"quantity":1,"frozen_basic_rate":100,"frozen_basic_amount":100,
+             "valuation_rate_snapshot":100,"amount_snapshot":100}
+    payload={
+        "batch":name,"scope":key,"maker":maker,"checker":checker,
+        "approved_on":str(approved_on),"total_cents":total,
+        "rows":[{field:(_integer(value,numeric[field]) if field in numeric else str(value or ""))
+                 for field,value in row.items()} for row in expected],
+    }
+    return hashlib.sha256(json.dumps(payload,ensure_ascii=False,sort_keys=True,
+                                     separators=(",",":")).encode("utf-8")).hexdigest()
