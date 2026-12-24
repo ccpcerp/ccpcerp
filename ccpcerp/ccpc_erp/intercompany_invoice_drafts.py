@@ -12,7 +12,7 @@ from ccpcerp.ccpc_erp.intercompany_batch_approval import approval_digest
 from ccpcerp.ccpc_erp.linked_return_source import _integer, _require
 
 
-def _approved(name, *, existing_pair=False):
+def _approved(name, *, existing_pair=False, correction=False):
     initial=frappe.db.get_value(BATCH,name,["issuing_company","requesting_company","billing_month"],as_dict=True)
     _require(initial is not None,"Monthly billing batch missing.")
     issuing,requesting=initial.issuing_company,initial.requesting_company
@@ -25,7 +25,7 @@ def _approved(name, *, existing_pair=False):
     _require((doc.issuing_company,doc.requesting_company,getdate(doc.billing_month))==(issuing,requesting,start)
              and doc.review_scope_key==key and getdate(doc.period_start)==start
              and getdate(doc.period_end)==end,"Persisted monthly billing scope mismatch.")
-    _require(doc.status=="Approved" and doc.docstatus==0 and doc.approved_by==checker
+    _require(doc.status==("Invoiced" if correction else "Approved") and doc.docstatus==0 and doc.approved_by==checker
              and doc.finalized_by==checker and doc.approved_on and doc.finalized_on==doc.approved_on,
              "Approved batch and original Finance checker required.")
     require_distinct_billing_review(doc.owner,checker)
@@ -193,6 +193,24 @@ def protect_review_invoice(doc, method=None, *args, **kwargs):
         return
     rows=frappe.db.sql("SELECT name FROM `tabIntercompany Material Billing Batch` WHERE "+
                       field+"=%s ORDER BY name FOR UPDATE",(doc.name,),as_dict=True)
+    # Native return invoices and external intercompany mapping must not
+    # create an untracked adjustment against a protected original. This
+    # check is independent of the site review opt-in.
+    against=doc.get("return_against")
+    if against:
+        protected=frappe.db.sql("SELECT name FROM `tabIntercompany Material Billing Batch` WHERE "+
+                                field+"=%s ORDER BY name FOR UPDATE",(against,),as_dict=True)
+        if protected:
+            frappe.throw("Direct return against a paired billing invoice is disabled; use controlled correction.",
+                         frappe.PermissionError)
+    reference=doc.get("inter_company_invoice_reference")
+    if reference and not rows:
+        opposite="purchase_invoice" if doc.doctype=="Sales Invoice" else "sales_invoice"
+        protected=frappe.db.sql("SELECT name FROM `tabIntercompany Material Billing Batch` WHERE "+
+                                opposite+"=%s ORDER BY name FOR UPDATE",(reference,),as_dict=True)
+        if protected:
+            frappe.throw("External mapping against a paired billing invoice is disabled.",
+                         frappe.PermissionError)
     if rows:
         # Only the internal posting service may authorize this exact object
         # during its native submit lifecycle. No JSON/client flag can match.
