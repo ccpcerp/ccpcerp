@@ -9,16 +9,16 @@ import json
 import frappe
 from frappe.utils import getdate, get_first_day, get_last_day
 
-from ccpcerp.ccpc_erp.intercompany_billing_authority import PREPARER_ROLE, require_billing_actor
-from ccpcerp.ccpc_erp.intercompany_billing_source import read_billing_source
+from ccpcerp.ccpc_erp.intercompany_billing_authority import PREPARER_ROLE, CHECKER_ROLE, require_billing_actor
+from ccpcerp.ccpc_erp.intercompany_billing_source import _read_billing_source
 from ccpcerp.ccpc_erp.linked_return_source import _integer, _require
 
 BATCH = "Intercompany Material Billing Batch"
 ITEM = "Intercompany Material Billing Item"
 
 
-def _scope(issuing, requesting, month):
-    require_billing_actor(PREPARER_ROLE, issuing, requesting)
+def _scope(issuing, requesting, month, *, claimed_batch=None):
+    require_billing_actor(CHECKER_ROLE if claimed_batch is not None else PREPARER_ROLE, issuing, requesting)
     pairs = frappe.conf.get("ccpc_intercompany_batch_review_pairs")
     if type(pairs) is not list or [issuing, requesting] not in pairs:
         frappe.throw("Monthly billing preparation review is disabled for this Company pair.", frappe.PermissionError)
@@ -43,11 +43,14 @@ def _scope(issuing, requesting, month):
         "SELECT name FROM `tabIntercompany Material Billing Batch` "
         "WHERE issuing_company=%s AND requesting_company=%s AND billing_month=%s FOR UPDATE",
         (issuing,requesting,start), as_dict=True)
-    _require(not existing, "Monthly billing batch already exists; reuse requires separate correction policy.")
+    if claimed_batch is None:
+        _require(not existing, "Monthly billing batch already exists; reuse requires separate correction policy.")
+    else:
+        _require(len(existing)==1 and existing[0].name==claimed_batch, "Persisted monthly billing scope mismatch.")
     return start,end,key
 
 
-def _rows(issuing, requesting, start, end):
+def _rows(issuing, requesting, start, end, *, claimed_batch=None):
     # Include every submitted linked Material Issue in the period. An invalid
     # candidate blocks the entire batch, never silently excludes it.
     candidates = frappe.db.sql(
@@ -61,8 +64,8 @@ def _rows(issuing, requesting, start, end):
     _require(bool(candidates), "No posted cross-company materials in this billing month.")
     result=[]
     for candidate in candidates:
-        source=read_billing_source(candidate.slip,candidate.voucher,candidate.row,
-                                   issuing,requesting,start,end)
+        source=_read_billing_source(candidate.slip,candidate.voucher,candidate.row,
+                                    issuing,requesting,start,end,claimed_batch=claimed_batch)
         details=frappe.db.sql(
             "SELECT withdrawal_slip_item,item_name,stock_uom FROM `tabStock Entry Detail` "
             "WHERE name=%s AND parent=%s FOR UPDATE",(source.row,source.voucher),as_dict=True)
@@ -91,6 +94,10 @@ def validate_review_insert(doc):
              and getdate(doc.period_start)==start and getdate(doc.period_end)==end,
              "Controlled draft scope mismatch.")
     expected=_rows(doc.issuing_company,doc.requesting_company,start,end)
+    _validate_rows(doc,expected)
+
+
+def _validate_rows(doc, expected):
     _require(len(doc.items or [])==len(expected),"Monthly billing source membership mismatch.")
     numeric={"quantity":1,"frozen_basic_rate":100,"frozen_basic_amount":100,
              "valuation_rate_snapshot":100,"amount_snapshot":100}
