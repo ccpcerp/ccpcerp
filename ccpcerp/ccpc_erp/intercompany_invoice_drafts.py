@@ -78,22 +78,46 @@ def _party(doc,kind,represented,transacting,account):
 
 
 def _recharge_item(batch):
-    """Explicit non-stock recharge master; never alter the actual stock Item."""
+    """Resolve explicit non-stock recharge masters by source stock UOM.
+
+    The legacy single Item remains valid for homogeneous batches. A mapping
+    is mutually exclusive with the legacy setting, never an automatic fallback.
+    All quantities and rates remain in the source UOM at conversion factor 1.
+    """
     code=frappe.conf.get("ccpc_intercompany_recharge_review_item")
-    _require(isinstance(code,str) and bool(code) and code==code.strip(),
-             "Explicit non-stock recharge Item is required.")
-    rows=frappe.db.sql(
-        "SELECT name,stock_uom,disabled,is_stock_item,is_fixed_asset,is_sales_item,is_purchase_item,"
-        "has_serial_no,has_batch_no FROM `tabItem` WHERE name=%s FOR UPDATE",
-        (code,),as_dict=True)
-    _require(len(rows)==1 and rows[0].name==code and not any(rows[0].get(field) for field in
-             ("disabled","is_stock_item","is_fixed_asset","has_serial_no","has_batch_no"))
-             and rows[0].is_sales_item and rows[0].is_purchase_item,
-             "Recharge Item must be an enabled non-stock sales and purchase Item.")
-    _require(all(row.stock_uom==rows[0].stock_uom and row.item_code!=code for row in batch.items),
+    configured=frappe.conf.get("ccpc_intercompany_recharge_review_items_by_uom")
+    units={row.stock_uom for row in batch.items}
+    _require(bool(units) and all(isinstance(u,str) and u and u==u.strip() for u in units),
+             "Original material source UOM is required.")
+    if configured is None:
+        _require(isinstance(code,str) and bool(code) and code==code.strip(),
+                 "Explicit non-stock recharge Item is required.")
+        mapping={u:code for u in units}
+    else:
+        _require(not code,"Configure either a single recharge Item or a UOM mapping, not both.")
+        _require(type(configured) is dict and bool(configured)
+                 and all(isinstance(u,str) and u and u==u.strip() and
+                         isinstance(c,str) and c and c==c.strip() for u,c in configured.items()),
+                 "Invalid explicit recharge Item UOM mapping.")
+        _require(units.issubset(configured),"Explicit recharge Item required for every source UOM.")
+        mapping={u:configured[u] for u in units}
+        _require(len(set(mapping.values()))==len(mapping),"Distinct recharge Items required for different UOMs.")
+    masters={}
+    for item in sorted(set(mapping.values())):
+        rows=frappe.db.sql(
+            "SELECT name,stock_uom,disabled,is_stock_item,is_fixed_asset,is_sales_item,is_purchase_item,"
+            "has_serial_no,has_batch_no FROM `tabItem` WHERE name=%s FOR UPDATE",
+            (item,),as_dict=True)
+        _require(len(rows)==1 and rows[0].name==item and not any(rows[0].get(field) for field in
+                 ("disabled","is_stock_item","is_fixed_asset","has_serial_no","has_batch_no"))
+                 and rows[0].is_sales_item and rows[0].is_purchase_item,
+                 "Recharge Item must be an enabled non-stock sales and purchase Item.")
+        masters[item]=rows[0]
+        frappe.get_doc("Item",item).check_permission("read")
+    _require(all(row.stock_uom==masters[mapping[row.stock_uom]].stock_uom
+                 and row.item_code!=mapping[row.stock_uom] for row in batch.items),
              "Recharge Item UOM must match every original material source.")
-    frappe.get_doc("Item",code).check_permission("read")
-    return code
+    return mapping
 
 
 def _description(source):
@@ -107,7 +131,7 @@ def _description(source):
 def _apply_recharge(batch,invoice,code):
     _require(len(invoice.items)==len(batch.items),"Generated invoice source count mismatch.")
     for row,source in zip(invoice.items,batch.items):
-        row.item_code=code
+        row.item_code=code[source.stock_uom]
         row.description=_description(source)
 
 
@@ -131,7 +155,7 @@ def _check_invoice(batch,invoice,defaults,total,party,code,*,submitted=False):
     _require(len(invoice.items)==len(batch.items),"Generated invoice source count mismatch.")
     for row,source in zip(invoice.items,batch.items):
         checks={
-            "recharge_item":row.item_code==code,
+            "recharge_item":row.item_code==code[source.stock_uom],
             "source_description":row.description==_description(source),
             "uom":row.uom==source.stock_uom,
             "quantity":_integer(row.qty)==_integer(source.quantity),
