@@ -6,6 +6,7 @@ posting service must revalidate the approved request and original unpaid pair.
 import hashlib
 import json
 import re
+from uuid import uuid4
 
 import frappe
 from frappe.utils import now_datetime, get_datetime
@@ -86,9 +87,15 @@ def request_billing_correction(batch_name, request_id, reason):
         original_approval_digest=batch.review_approval_digest,reason=reason,
         requested_by=maker,requested_at=now_datetime(),status="Requested"))
     doc.request_digest=_request_digest(doc)
+    savepoint="ccpc_correction_request_"+uuid4().hex
+    frappe.db.savepoint(savepoint)
     doc.flags["_ccpc_correction_request_token"]=_REQUEST_TOKEN
     try:
         doc.insert(ignore_permissions=True)
+    except Exception:
+        frappe.db.rollback(save_point=savepoint)
+        frappe.clear_document_cache(REQUEST,request_id)
+        raise
     finally:
         doc.flags.pop("_ccpc_correction_request_token",None)
     return doc.name
