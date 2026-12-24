@@ -18,7 +18,7 @@ from ccpcerp.ccpc_erp.bc_issue_runtime import (
 	stamp_original_issue_posting,
 	validate_original_issue_b_c,
 )
-from ccpcerp.ccpc_erp.intercompany_issue_scope import require_issue_scope
+from ccpcerp.ccpc_erp.intercompany_issue_scope import require_issue_scope, require_open_issue_month
 from ccpcerp.ccpc_erp.phase1_maintenance_use import PILOT_COMPANY, PILOT_ITEM_GROUP
 
 
@@ -207,6 +207,7 @@ def _build_material_issue(slip):
 	# Original issues use one server-stamped, same-day posting instant; no
 	# API/client backdating or mismatched effective mapping cutoff is allowed.
 	stamp_original_issue_posting(stock_entry)
+	require_open_issue_month(slip, stock_entry.posting_date)
 	apply_issue_beneficiary(stock_entry, slip)
 	# Resolve approved B/C financial values from locked server records only.
 	# Draft/unsigned or missing Company-specific maps block the whole issue.
@@ -297,6 +298,7 @@ def validate_withdrawal_slip_stock_entry(doc, method=None):
 		_assert_no_submitted_material_issue(slip.name)
 
 	_assert_phase1_same_company(slip)
+	require_open_issue_month(slip, doc.posting_date)
 	if slip.status not in ISSUABLE_STATES:
 		frappe.throw(
 			_("Withdrawal Slip {0} cannot be issued while it is in status {1}.").format(
