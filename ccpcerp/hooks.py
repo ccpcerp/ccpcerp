@@ -420,7 +420,12 @@ company_data_to_be_ignored = ["Intercompany Material Billing Batch"]
 
 # Job Events
 # ----------
-# before_job = ["ccpcerp.utils.before_job"]
+before_job = ["ccpcerp.ccpc_erp.intercompany_repost_guard.protect_repost_background_job"]
+
+override_whitelisted_methods = {
+	"erpnext.accounts.doctype.repost_payment_ledger.repost_payment_ledger.start_payment_ledger_repost":
+		"ccpcerp.ccpc_erp.intercompany_repost_guard.start_payment_ledger_repost",
+}
 # after_job = ["ccpcerp.utils.after_job"]
 
 # User Data Protection
