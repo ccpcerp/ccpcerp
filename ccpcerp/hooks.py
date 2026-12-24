@@ -130,8 +130,13 @@ doc_events = {
 	"Payment Entry": {
 		"before_validate": "ccpcerp.ccpc_erp.intercompany_payment_guard.lock_review_payment_allocations",
 		"before_submit": "ccpcerp.ccpc_erp.intercompany_payment_guard.lock_review_payment_allocations",
+		"before_update_after_submit": "ccpcerp.ccpc_erp.intercompany_payment_guard.protect_submitted_allocations",
+	},
+	"Unreconcile Payment": {
+		"before_submit": "ccpcerp.ccpc_erp.intercompany_payment_guard.protect_unreconciliation",
 	},
 	"Journal Entry": {
+		"before_update_after_submit": "ccpcerp.ccpc_erp.intercompany_payment_guard.protect_submitted_allocations",
 		"before_validate": [
 			"ccpcerp.ccpc_erp.intercompany_payment_guard.lock_review_journal_allocations",
 			"ccpcerp.ccpc_erp.equipment_costing.set_equipment_defaults",
