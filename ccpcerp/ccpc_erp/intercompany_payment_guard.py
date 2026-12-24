@@ -1,7 +1,7 @@
 """Serialize native Payment Entry submissions with protected billing corrections.
 
 Only linked review invoices are affected. No internal commit and no alteration of
-ordinary native payment allocation rules. Journal/reconciliation/repost paths
+ordinary native payment allocation rules. Journal Entry settlement uses the same locks; reconciliation/repost paths
 require separate review.
 """
 from collections import defaultdict
@@ -21,6 +21,30 @@ def lock_review_payment_allocations(doc, method=None):
     for row in doc.get("references",[]):
         if row.reference_doctype in fields and row.reference_name and row.allocated_amount:
             allocations[(row.reference_doctype,row.reference_name)].append(row.allocated_amount)
+    _lock_allocations(doc,allocations)
+
+
+def lock_review_journal_allocations(doc, method=None):
+    if doc.docstatus!=1 or doc._action!="submit":
+        return
+    if not frappe.db.table_exists("Intercompany Material Billing Batch"):
+        return
+    allocations=defaultdict(list)
+    for row in doc.get("accounts",[]):
+        if row.reference_type not in ("Sales Invoice","Purchase Invoice") or not row.reference_name:
+            continue
+        sales=row.reference_type=="Sales Invoice"
+        amount=row.credit_in_account_currency if sales else row.debit_in_account_currency
+        opposite=row.debit_in_account_currency if sales else row.credit_in_account_currency
+        # Only positive settlement allocations in the bounded review scope.
+        valid=(doc.voucher_type in ("Journal Entry","Bank Entry","Cash Entry")
+               and not opposite and not doc.multi_currency)
+        allocations[(row.reference_type,row.reference_name)].append(amount if valid else 0)
+    _lock_allocations(doc,allocations,journal=True)
+
+
+def _lock_allocations(doc,allocations,*,journal=False):
+    fields={"Sales Invoice":"sales_invoice","Purchase Invoice":"purchase_invoice"}
     for (doctype,name),amounts in sorted(allocations.items()):
         field=fields[doctype]
         # Non-locking discovery avoids locking unrelated invoice ranges.
@@ -41,4 +65,5 @@ def lock_review_payment_allocations(doc, method=None):
         if (len(rows)!=1 or rows[0].docstatus!=1 or rows[0].company!=doc.company
                 or any(amount<=0 for amount in cents)
                 or sum(cents)>_integer(rows[0].outstanding_amount,100)):
-            frappe.throw("Protected billing payment exceeds current outstanding or has invalid allocation.",frappe.ValidationError)
+            frappe.throw(("Protected billing journal" if journal else "Protected billing payment")+
+                         " exceeds current outstanding or has invalid allocation.",frappe.ValidationError)
