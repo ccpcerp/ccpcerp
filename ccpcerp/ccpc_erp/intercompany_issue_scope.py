@@ -60,3 +60,39 @@ def require_issue_scope(slip):
              and not rows[0].is_group and not rows[0].disabled,
              "Cross-company Departments must be enabled leaves in their respective Companies.")
     return issuing
+
+
+def require_open_issue_month(slip, posting_date):
+    """Serialize linked cross-company posting with month approval.
+
+    Called after require_issue_scope has locked both Company rows in
+    deterministic order. Repeat the current-read lock here so the helper
+    does not depend on an earlier nonlocking snapshot. No internal commit.
+    """
+    if slip.company == slip.requesting_company:
+        return
+    from frappe.utils import getdate, get_first_day
+    if not posting_date:
+        frappe.throw(_("Cross-company issue posting date is required."))
+    for company in sorted((slip.company, slip.requesting_company)):
+        rows = frappe.db.sql("SELECT name FROM `tabCompany` WHERE name=%s FOR UPDATE",
+                             (company,), as_dict=True)
+        if len(rows)!=1 or rows[0].name!=company:
+            frappe.throw(_("Cross-company issue Company identity could not be verified."))
+    month=get_first_day(getdate(posting_date))
+    batches=frappe.db.sql(
+        "SELECT name,status,approved_by,approved_on,finalized_by,finalized_on,"
+        "sales_invoice,purchase_invoice,review_approval_digest "
+        "FROM `tabIntercompany Material Billing Batch` "
+        "WHERE issuing_company=%s AND requesting_company=%s AND billing_month=%s "
+        "ORDER BY name FOR UPDATE",
+        (slip.company,slip.requesting_company,month),as_dict=True)
+    # Only a clean, unapproved Draft is open to additional source posting.
+    # Approval will fail on changed membership until a controlled correction
+    # policy exists. Never reopen a cancelled or inconsistent historical batch.
+    for batch in batches:
+        if batch.status!="Draft" or any(batch.get(field) for field in (
+                "approved_by","approved_on","finalized_by","finalized_on",
+                "sales_invoice","purchase_invoice","review_approval_digest")):
+            frappe.throw(_("Cross-company issue posting is blocked for a finalized or approved billing month."),
+                         frappe.ValidationError)
