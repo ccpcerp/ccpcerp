@@ -132,6 +132,10 @@ doc_events = {
 		"before_submit": "ccpcerp.ccpc_erp.intercompany_payment_guard.lock_review_payment_allocations",
 		"before_update_after_submit": "ccpcerp.ccpc_erp.intercompany_payment_guard.protect_submitted_allocations",
 	},
+	"Repost Payment Ledger": {
+		"validate": "ccpcerp.ccpc_erp.intercompany_repost_guard.protect_payment_ledger_repost",
+		"before_submit": "ccpcerp.ccpc_erp.intercompany_repost_guard.protect_payment_ledger_repost",
+	},
 	"Unreconcile Payment": {
 		"before_submit": "ccpcerp.ccpc_erp.intercompany_payment_guard.protect_unreconciliation",
 	},
@@ -318,6 +322,7 @@ has_permission = {
 
 
 extend_doctype_class = {
+	"Repost Accounting Ledger": "ccpcerp.ccpc_erp.intercompany_repost_guard.RepostAccountingLedgerMixin",
 	"Purchase Order": "ccpcerp.ccpc_erp.purchase_order_required_by.PurchaseOrderRequiredByMixin",
 	"Transaction Deletion Record": (
 		"ccpcerp.ccpc_erp.transaction_deletion_protection."
