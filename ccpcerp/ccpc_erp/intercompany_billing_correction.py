@@ -13,15 +13,17 @@ from ccpcerp.ccpc_erp.intercompany_invoice_posting import _check_links, _ledger
 from ccpcerp.ccpc_erp.linked_return_source import _integer, _require
 
 
-def _unadjusted(invoice,total):
+def _unadjusted(invoice,total,expected_draft=None):
     """Refuse even cancelled/delinked adjustment history in initial scope."""
     _require(_integer(invoice.outstanding_amount,100)==total,
              "Correction requires a completely unpaid invoice.")
     other=frappe.db.sql(
-        "SELECT name FROM "+chr(96)+"tab"+invoice.doctype+chr(96)+
+        "SELECT name,docstatus FROM "+chr(96)+"tab"+invoice.doctype+chr(96)+
         " WHERE return_against=%s ORDER BY name FOR UPDATE",
         (invoice.name,),as_dict=True)
-    _require(not other,"Prior credit or debit note history requires separate review.")
+    _require((not other if expected_draft is None else
+              len(other)==1 and other[0].name==expected_draft and other[0].docstatus==0),
+             "Prior credit or debit note history requires separate review.")
     allocations=frappe.db.sql(
         "SELECT name FROM `tabPayment Ledger Entry` WHERE against_voucher_type=%s "
         "AND against_voucher_no=%s AND (voucher_type!=%s OR voucher_no!=%s) "
@@ -36,6 +38,10 @@ def _unadjusted(invoice,total):
 
 
 def read_billing_correction_context(name):
+    return _read_billing_correction_context(name)
+
+
+def _read_billing_correction_context(name, *, draft_pair=None):
     """Return exact original unpaid pair evidence to the original checker.
 
     All locks are caller-owned. A future correction service must re-run this
@@ -55,7 +61,7 @@ def read_billing_correction_context(name):
     _check_links(batch,sales,purchase)
     for invoice,defaults,party in ((sales,issuer,customer),(purchase,buyer,supplier)):
         _check_invoice(batch,invoice,defaults,total,party,code,submitted=True)
-        _unadjusted(invoice,total)
+        _unadjusted(invoice,total, draft_pair.get(invoice.doctype) if draft_pair else None)
         _ledger(invoice,defaults,total,party)
     return dict(batch=batch.name,sales_invoice=sales.name,purchase_invoice=purchase.name,
                 issuing_company=batch.issuing_company,requesting_company=batch.requesting_company,
