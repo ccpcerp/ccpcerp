@@ -185,6 +185,7 @@ def create_paired_invoice_drafts(name):
 
 _POST_PAIR_TOKEN = object()
 _CORRECTION_DRAFT_TOKEN = object()
+_CORRECTION_POST_TOKEN = object()
 
 
 def protect_review_invoice(doc, method=None, *args, **kwargs):
@@ -199,10 +200,25 @@ def protect_review_invoice(doc, method=None, *args, **kwargs):
     if frappe.db.table_exists("CCPC Billing Correction Request"):
         note_field="credit_note" if doc.doctype=="Sales Invoice" else "debit_note"
         if frappe.db.has_column("CCPC Billing Correction Request",note_field):
-            notes=frappe.db.sql("SELECT name FROM `tabCCPC Billing Correction Request` WHERE "+
-                                note_field+"=%s ORDER BY name FOR UPDATE",(doc.name,))
+            notes=frappe.db.sql("SELECT name,status,sales_invoice,purchase_invoice FROM `tabCCPC Billing Correction Request` WHERE "+
+                                note_field+"=%s ORDER BY name FOR UPDATE",(doc.name,),as_dict=True)
             if notes:
+                if (len(notes)==1 and notes[0].status=="Drafted"
+                        and doc.flags.get("_ccpc_correction_post_token") is _CORRECTION_POST_TOKEN
+                        and doc.flags.get("_ccpc_correction_post_request")==notes[0].name
+                        and doc.return_against==notes[0].get(field) and doc.is_return and not doc.update_stock
+                        and not doc.get("inter_company_invoice_reference")
+                        and doc.docstatus==1 and doc._action=="submit"
+                        and method in ("before_validate","before_submit")):
+                    return
                 frappe.throw("Paired correction note is protected.",frappe.PermissionError)
+            for linked,linked_field in ((doc.get("return_against"),note_field),
+                    (doc.get("inter_company_invoice_reference"),"debit_note" if note_field=="credit_note" else "credit_note")):
+                if linked and frappe.db.has_column("CCPC Billing Correction Request",linked_field):
+                    protected_note=frappe.db.sql("SELECT name FROM `tabCCPC Billing Correction Request` WHERE "+
+                        linked_field+"=%s ORDER BY name FOR UPDATE",(linked,))
+                    if protected_note:
+                        frappe.throw("External adjustment against a paired correction note is disabled.",frappe.PermissionError)
     # Native return invoices and external intercompany mapping must not
     # create an untracked adjustment against a protected original. This
     # check is independent of the site review opt-in.
