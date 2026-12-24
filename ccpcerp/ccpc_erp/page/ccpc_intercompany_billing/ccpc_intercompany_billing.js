@@ -40,6 +40,21 @@ function ccpcBillingMoney(cents) {
     return new Intl.NumberFormat("en-PH", {style: "currency", currency: "PHP"}).format(cents / 100);
 }
 
+function ccpcBillingColumns() {
+    return [
+        ["#",r=>r.idx],["Issue date",r=>r.posting_date],["Withdrawal Slip",r=>r.withdrawal_slip],
+        ["Stock Entry",r=>r.stock_entry],["Source row",r=>r.stock_entry_detail],
+        ["Item",r=>r.item_code],["Description",r=>r.item_name],["Quantity",r=>r.quantity],
+        ["UOM",r=>r.stock_uom],["Frozen issue rate",r=>ccpcBillingMoney(r.unit_cost_cents)],
+        ["Billing amount",r=>ccpcBillingMoney(r.amount_cents)],
+        ["Recorded valuation rate",r=>ccpcBillingMoney(r.valuation_rate_cents)],
+        ["Recorded valuation amount",r=>ccpcBillingMoney(r.valuation_amount_cents)],
+        ["Requesting department",r=>r.requesting_department],["Requesting section",r=>r.requesting_section],
+        ["Work-for department",r=>r.work_for_department],["Work-for section",r=>r.work_for_section],
+        ["Equipment",r=>r.equipment],
+    ];
+}
+
 if (typeof frappe !== "undefined") {
     frappe.pages["ccpc-intercompany-billing"].on_page_load = function(wrapper) {
         const page = frappe.ui.make_app_page({
@@ -63,31 +78,54 @@ if (typeof frappe !== "undefined") {
             input.attr("id", id).addClass("form-control").appendTo(group);
             return input;
         };
-        const issuing = field("ccpc-billing-issuer", "Issuing Company", $("<input type='text' maxlength='140' autocomplete='off'>"));
-        const requesting = field("ccpc-billing-requester", "Requesting Company", $("<input type='text' maxlength='140' autocomplete='off'>"));
+        const pair = field("ccpc-billing-pair", "Issuing → Requesting Company", $("<select></select>"));
         const month = field("ccpc-billing-month", "Billing month", $("<input type='month'>")).val(frappe.datetime.get_today().slice(0,7));
         const role = field("ccpc-billing-role", "Act as", $("<select></select>"));
         roles.forEach(([value,label]) => $("<option></option>").val(value).text(__(label)).appendTo(role));
-        $("<p class='text-muted small'></p>").text(__("Enter exact Company names. The server verifies both permissions and review scope.")).appendTo(body);
+        $("<p class='text-muted small'></p>").text(__("Only authorized directional Company pairs are listed.")).appendTo(body);
+        const reloadPairs = $("<button type='button' class='btn btn-default mr-2'></button>").text(__("Refresh Company pairs")).appendTo(body);
         const load = $("<button type='button' class='btn btn-primary'></button>").text(__("Load billing status")).appendTo(body);
         const status = $("<p class='mt-3'></p>").attr("aria-live","polite").appendTo(body);
         const result = $("<div class='mt-3'></div>").appendTo(body);
-        let epoch = 0, busy = false, context = null;
-        const scope = () => ({issuing: issuing.val().trim(), requesting: requesting.val().trim(),
-            month: month.val() ? month.val()+"-01" : "", actor_role: role.val()});
-        const inputs = issuing.add(requesting).add(month).add(role);
+        let epoch = 0, busy = false, context = null, pairs = [];
+        const scope = () => {
+            const selected = pair.val() === "" || pair.val() == null ? null : pairs[Number(pair.val())];
+            return {issuing:selected?.issuing || "", requesting:selected?.requesting || "",
+                month:month.val() ? month.val()+"-01" : "", actor_role:role.val()};
+        };
+        const inputs = pair.add(month).add(role);
         const invalidate = () => { epoch++; context=null; result.empty(); status.text(""); };
         inputs.on("input change", invalidate);
         const setBusy = value => {
             busy=value;
             inputs.prop("disabled",value);
             load.prop("disabled",value);
+            reloadPairs.prop("disabled",value);
             result.find("button").prop("disabled",value);
         };
         const call = async (action,args) => (await frappe.call({
             method: CCPC_BILLING_API+action, type:"POST", args, freeze:true,
             freeze_message: __("Checking authorized billing evidence"),
         })).message;
+        const refreshPairs = async () => {
+            invalidate(); pairs=[]; pair.empty();
+            $("<option></option>").val("").text(__("Select Company pair")).appendTo(pair);
+            const current=epoch, selectedRole=role.val();
+            setBusy(true);
+            try {
+                const rows=await call("list_billing_pairs",{actor_role:selectedRole});
+                if (current!==epoch || selectedRole!==role.val()) return;
+                if (!Array.isArray(rows)) throw Error("Invalid pair response");
+                pairs=rows;
+                pairs.forEach((entry,index)=> $("<option></option>").val(String(index))
+                    .text(entry.issuing+" → "+entry.requesting).appendTo(pair));
+                status.text(pairs.length ? __("Select an authorized Company pair and month.") :
+                    __("No enabled Company pair. Ask your Finance administrator to verify review access."));
+            } catch (error) {
+                pairs=[]; pair.empty();
+                status.text(__("Company pairs unavailable. Refresh before continuing."));
+            } finally { setBusy(false); }
+        };
         const fact = (list,label,value) => {
             $("<dt></dt>").text(__(label)).appendTo(list);
             $("<dd></dd>").text(value ?? "—").appendTo(list);
@@ -146,6 +184,18 @@ if (typeof frappe !== "undefined") {
                 fact(facts,"Billing amount",ccpcBillingMoney(batch.total_cents));
                 fact(facts,"Sales Invoice",batch.sales_invoice);
                 fact(facts,"Purchase Invoice",batch.purchase_invoice);
+                $("<h5></h5>").text(__("Frozen material issue evidence")).appendTo(result);
+                $("<p class='text-muted small'></p>").text(__("Recorded issue valuation, not today's inventory rate. All amounts in PHP.")).appendTo(result);
+                const scroll=$("<div class='table-responsive'></div>").appendTo(result);
+                const table=$("<table class='table table-bordered table-sm'></table>").appendTo(scroll);
+                const head=$("<tr></tr>").appendTo($("<thead></thead>").appendTo(table));
+                const columns=ccpcBillingColumns();
+                columns.forEach(([label])=>$("<th scope='col'></th>").text(__(label)).appendTo(head));
+                const rows=$("<tbody></tbody>").appendTo(table);
+                for (const line of context.lines || []) {
+                    const tr=$("<tr></tr>").appendTo(rows);
+                    columns.forEach(([,getter])=>$("<td></td>").text(getter(line) ?? "—").appendTo(tr));
+                }
             }
             if (correction) {
                 $("<h5></h5>").text(__("Billing correction")).appendTo(result);
@@ -202,8 +252,11 @@ if (typeof frappe !== "undefined") {
             });
         };
         load.on("click",()=>{ if (!busy) refresh(); });
+        reloadPairs.on("click",()=>{ if (!busy) refreshPairs(); });
+        role.on("change",()=>{ if (!busy) refreshPairs(); });
+        refreshPairs();
         // Re-entering Desk page must not expose stale actions.
-        $(wrapper).on("show",()=>{ if (!busy) invalidate(); });
+        $(wrapper).on("show",()=>{ if (!busy) refreshPairs(); });
     };
 }
-if (typeof module !== "undefined") module.exports={ccpcBillingActions,ccpcBillingMoney,ccpcBillingRequestId};
+if (typeof module !== "undefined") module.exports={ccpcBillingActions,ccpcBillingMoney,ccpcBillingRequestId,ccpcBillingColumns};
