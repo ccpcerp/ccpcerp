@@ -5,17 +5,20 @@ import frappe
 from frappe.utils import getdate, get_datetime, nowdate
 from erpnext.controllers.sales_and_purchase_return import make_return_doc
 
-from ccpcerp.ccpc_erp.intercompany_billing_correction import read_billing_correction_context
+from ccpcerp.ccpc_erp.intercompany_billing_correction import _read_billing_correction_context
 from ccpcerp.ccpc_erp.intercompany_correction_request import REQUEST, _check_indexes, _request_digest, _digest
 from ccpcerp.ccpc_erp.intercompany_billing_authority import require_distinct_billing_review
 from ccpcerp.ccpc_erp.intercompany_invoice_drafts import _CORRECTION_DRAFT_TOKEN
 from ccpcerp.ccpc_erp.linked_return_source import _integer, _require
 
 
-def _approved_request(name):
-    batch=frappe.db.get_value(REQUEST,name,"billing_batch")
-    _require(bool(batch),"Billing correction request missing.")
-    context=read_billing_correction_context(batch)
+def _approved_request(name, *, posting=False):
+    initial=frappe.db.get_value(REQUEST,name,["billing_batch","credit_note","debit_note"],as_dict=True)
+    _require(bool(initial),"Billing correction request missing.")
+    if posting:
+        _require(initial.credit_note and initial.debit_note,"Complete correction drafts required.")
+    pair={"Sales Invoice":initial.credit_note,"Purchase Invoice":initial.debit_note} if posting else None
+    context=_read_billing_correction_context(initial.billing_batch,draft_pair=pair)
     checker=frappe.session.user
     pairs=frappe.conf.get("ccpc_intercompany_correction_draft_review_pairs")
     if type(pairs) is not list or [context["issuing_company"],context["requesting_company"]] not in pairs:
@@ -28,9 +31,11 @@ def _approved_request(name):
         _require(any(sum(r.Key_name==key for r in indexes)==1 for key in names),
                  "Required unique correction note index is missing: "+field)
     doc=frappe.get_doc(REQUEST,name,for_update=True)
-    _require(doc.status=="Approved" and doc.docstatus==0 and not doc.credit_note and not doc.debit_note
+    _require(doc.status==("Drafted" if posting else "Approved") and doc.docstatus==0
+             and ((doc.credit_note,doc.debit_note)==(initial.credit_note,initial.debit_note) if posting
+                  else not doc.credit_note and not doc.debit_note)
              and doc.approved_by==checker and doc.approved_at and doc.requested_at,
-             "Only an approved undrafted correction request is eligible.")
+             "Correction request is not in the required state.")
     require_distinct_billing_review(doc.requested_by,checker)
     _require(doc.name==doc.request_id and doc.owner==doc.requested_by
              and doc.request_digest==_request_digest(doc)
@@ -46,13 +51,13 @@ def _approved_request(name):
     return doc,context
 
 
-def _check_note(note,original,total,day):
+def _check_note(note,original,total,day, *, submitted=False):
     sales=original.doctype=="Sales Invoice"
     party="customer" if sales else "supplier"
     account="debit_to" if sales else "credit_to"
     item_ref="sales_invoice_item" if sales else "purchase_invoice_item"
     item_account="income_account" if sales else "expense_account"
-    _require(note.doctype==original.doctype and note.docstatus==0 and note.is_return
+    _require(note.doctype==original.doctype and note.docstatus==(1 if submitted else 0) and note.is_return
              and note.return_against==original.name and note.company==original.company
              and note.get(party)==original.get(party) and note.get(account)==original.get(account)
              and note.currency=="PHP" and _integer(note.conversion_rate,100)==100
@@ -74,7 +79,7 @@ def _check_note(note,original,total,day):
                  and _integer(row.net_amount,100)==-_integer(source.net_amount,100)
                  and _integer(row.conversion_factor,100)==_integer(source.conversion_factor,100),
                  "Correction draft source row mismatch.")
-    for ledger in ("GL Entry","Payment Ledger Entry","Stock Ledger Entry"):
+    for ledger in (("Stock Ledger Entry",) if submitted else ("GL Entry","Payment Ledger Entry","Stock Ledger Entry")):
         _require(not frappe.db.sql("SELECT name FROM "+chr(96)+"tab"+ledger+chr(96)+
                  " WHERE voucher_type=%s AND voucher_no=%s FOR UPDATE",(note.doctype,note.name)),
                  "Correction draft unexpectedly has ledger evidence.")
