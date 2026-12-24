@@ -63,6 +63,30 @@ def _ledger(invoice,defaults,total,party):
                         "AND voucher_no=%s FOR UPDATE",(invoice.doctype,invoice.name))
     _require(not stock,"Recharge invoice unexpectedly posted stock.")
 
+    # ERPNext records both receivables and payables as positive outstanding
+    # amounts in Payment Ledger (unlike the signed GL net balance).
+    payments=frappe.db.sql(
+        "SELECT company,account_type,account,party_type,party,voucher_type,voucher_no,"
+        "against_voucher_type,against_voucher_no,amount,amount_in_account_currency,"
+        "account_currency,delinked,docstatus FROM `tabPayment Ledger Entry` "
+        "WHERE voucher_type=%s AND voucher_no=%s ORDER BY name FOR UPDATE",
+        (invoice.doctype,invoice.name),as_dict=True)
+    _require(bool(payments),"Invoice Payment Ledger missing.")
+    outstanding=0
+    for row in payments:
+        amount=_integer(row.amount,100)
+        _require(row.company==invoice.company and row.account==party_account
+                 and row.account_type==("Receivable" if sales else "Payable")
+                 and row.party_type==("Customer" if sales else "Supplier") and row.party==party
+                 and row.voucher_type==row.against_voucher_type==invoice.doctype
+                 and row.voucher_no==row.against_voucher_no==invoice.name
+                 and row.account_currency=="PHP" and not row.delinked and row.docstatus==1
+                 and amount>0 and amount==_integer(row.amount_in_account_currency,100),
+                 "Invoice Payment Ledger identity or amount mismatch.")
+        outstanding+=amount
+    _require(outstanding==total and _integer(invoice.outstanding_amount,100)==total,
+             "Invoice Payment Ledger outstanding reconciliation failed.")
+
 
 def _native_submit(doc,batch):
     doc.flags["_ccpc_pair_submit_token"]=_POST_PAIR_TOKEN
@@ -94,6 +118,9 @@ def submit_paired_invoices(name):
         _require(not frappe.db.sql("SELECT name FROM `tabGL Entry` WHERE voucher_type=%s "
                  "AND voucher_no=%s FOR UPDATE",(invoice.doctype,invoice.name)),
                  "Draft invoice already has ledger evidence.")
+        _require(not frappe.db.sql("SELECT name FROM `tabPayment Ledger Entry` WHERE voucher_type=%s "
+                 "AND voucher_no=%s FOR UPDATE",(invoice.doctype,invoice.name)),
+                 "Draft invoice already has Payment Ledger evidence.")
     savepoint="ccpc_post_pair_"+uuid4().hex
     frappe.db.savepoint(savepoint)
     try:
