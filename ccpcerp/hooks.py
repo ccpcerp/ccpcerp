@@ -132,9 +132,15 @@ doc_events = {
 		"before_submit": "ccpcerp.ccpc_erp.intercompany_payment_guard.lock_review_payment_allocations",
 	},
 	"Journal Entry": {
-		"before_validate": "ccpcerp.ccpc_erp.equipment_costing.set_equipment_defaults",
+		"before_validate": [
+			"ccpcerp.ccpc_erp.intercompany_payment_guard.lock_review_journal_allocations",
+			"ccpcerp.ccpc_erp.equipment_costing.set_equipment_defaults",
+		],
 		"validate": "ccpcerp.ccpc_erp.equipment_costing.validate_equipment_costing",
-		"before_submit": "ccpcerp.ccpc_erp.equipment_costing.validate_equipment_costing",
+		"before_submit": [
+			"ccpcerp.ccpc_erp.intercompany_payment_guard.lock_review_journal_allocations",
+			"ccpcerp.ccpc_erp.equipment_costing.validate_equipment_costing",
+		],
 	},
 	"Purchase Receipt": {
 		"before_validate": [
