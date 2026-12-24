@@ -1,0 +1,18 @@
+{
+  "doctype": "Page",
+  "module": "CCPC ERP",
+  "name": "ccpc-intercompany-billing",
+  "page_name": "ccpc-intercompany-billing",
+  "standard": "Yes",
+  "system_page": 0,
+  "title": "CCPC Intercompany Billing",
+  "icon": "fa fa-table",
+  "roles": [
+    {
+      "role": "CCPC Billing Preparer"
+    },
+    {
+      "role": "Finance Controller"
+    }
+  ]
+}
