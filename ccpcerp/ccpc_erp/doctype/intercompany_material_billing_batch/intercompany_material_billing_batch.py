@@ -848,7 +848,15 @@ class IntercompanyMaterialBillingBatch(Document):
 
         for fieldname, expected_value in expected.items():
             actual_value = row.get(fieldname)
-            if actual_value != expected_value:
+            # Frappe document fields and raw MariaDB values can represent the
+            # same date/time or empty optional link using different Python types.
+            # The review insert has already passed exact locked source checks.
+            # Normalize only this controlled path; keep legacy behavior unchanged.
+            if _is_controlled_review_insert(self):
+                equal = str(actual_value or "") == str(expected_value or "")
+            else:
+                equal = actual_value == expected_value
+            if not equal:
                 frappe.throw(
                     _(
                         "Row {0}: {1} does not match the submitted source record."
