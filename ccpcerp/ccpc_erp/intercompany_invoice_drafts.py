@@ -12,7 +12,7 @@ from ccpcerp.ccpc_erp.intercompany_batch_approval import approval_digest
 from ccpcerp.ccpc_erp.linked_return_source import _integer, _require
 
 
-def _approved(name):
+def _approved(name, *, existing_pair=False):
     initial=frappe.db.get_value(BATCH,name,["issuing_company","requesting_company","billing_month"],as_dict=True)
     _require(initial is not None,"Monthly billing batch missing.")
     issuing,requesting=initial.issuing_company,initial.requesting_company
@@ -31,7 +31,10 @@ def _approved(name):
     require_distinct_billing_review(doc.owner,checker)
     _require(getdate(now_datetime())>end and getdate(doc.approved_on)>end,
              "Billing month must end before invoice preparation.")
-    _require(not doc.sales_invoice and not doc.purchase_invoice,"Paired invoices already exist.")
+    if existing_pair:
+        _require(bool(doc.sales_invoice and doc.purchase_invoice),"Complete paired invoice drafts required.")
+    else:
+        _require(not doc.sales_invoice and not doc.purchase_invoice,"Paired invoices already exist.")
     expected=_rows(issuing,requesting,start,end,claimed_batch=name)
     _validate_rows(doc,expected)
     total=sum(_integer(row["frozen_basic_amount"],100) for row in expected)
@@ -108,9 +111,12 @@ def _apply_recharge(batch,invoice,code):
         row.description=_description(source)
 
 
-def _check_invoice(batch,invoice,defaults,total,party,code):
+def _check_invoice(batch,invoice,defaults,total,party,code,*,submitted=False):
     sales=invoice.doctype=="Sales Invoice"
-    batch._validate_generated_invoice(invoice)
+    if submitted:
+        _require(invoice.docstatus==1 and not invoice.update_stock,"Submitted non-stock invoice required.")
+    else:
+        batch._validate_generated_invoice(invoice)
     _require(invoice.company==(batch.issuing_company if sales else batch.requesting_company)
              and invoice.get("customer" if sales else "supplier")==party
              and invoice.get("debit_to" if sales else "credit_to")==
@@ -177,6 +183,9 @@ def create_paired_invoice_drafts(name):
     return dict(sales_invoice=sales.name,purchase_invoice=purchase.name)
 
 
+_POST_PAIR_TOKEN = object()
+
+
 def protect_review_invoice(doc, method=None, *args, **kwargs):
     """Block ordinary mutation/submission of generated review drafts."""
     field={"Sales Invoice":"sales_invoice","Purchase Invoice":"purchase_invoice"}.get(doc.doctype)
@@ -185,5 +194,12 @@ def protect_review_invoice(doc, method=None, *args, **kwargs):
     rows=frappe.db.sql("SELECT name FROM `tabIntercompany Material Billing Batch` WHERE "+
                       field+"=%s ORDER BY name FOR UPDATE",(doc.name,),as_dict=True)
     if rows:
+        # Only the internal posting service may authorize this exact object
+        # during its native submit lifecycle. No JSON/client flag can match.
+        if (len(rows)==1 and doc.flags.get("_ccpc_pair_submit_token") is _POST_PAIR_TOKEN
+                and doc.flags.get("_ccpc_pair_submit_batch")==rows[0].name
+                and doc.docstatus==1 and doc._action=="submit"
+                and method in ("before_validate","before_submit")):
+            return
         frappe.throw("Paired review invoice is protected; posting and correction require a separate reviewed service.",
                      frappe.PermissionError)
