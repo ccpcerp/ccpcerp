@@ -29,7 +29,7 @@ class OriginalIssue:
     item_group: str
     expense_revision: str
     center_revision: str
-    quantity: int
+    quantity: int | Decimal
     cost_cents: int
 
 
@@ -46,6 +46,20 @@ def _integer(value, multiplier=1):
         return int(result)
     except (InvalidOperation, ValueError, TypeError) as exc:
         raise ReturnPolicyError("Invalid source quantity or cost.") from exc
+
+
+def _billing_quantity(value):
+    """Exact signed thousandth-unit quantity, used only by billing callers."""
+    try:
+        return Decimal(_integer(value,1000))/1000
+    except ReturnPolicyError as exc:
+        raise ReturnPolicyError("Billing quantity must be exact to three decimal places.") from exc
+
+
+def _billing_quantity_token(value):
+    """Preserve legacy whole-unit approval JSON; canonicalize fractions."""
+    qty=_billing_quantity(value)
+    return int(qty) if qty==qty.to_integral_value() else format(qty.normalize(),"f")
 
 
 def read_original_issue(slip_name, voucher, row_name, *, allow_history=False):
@@ -78,7 +92,7 @@ def _read_original_issue(slip_name, voucher, row_name, *, allow_history=False, b
     _require(entry.purpose == "Material Issue" and entry.company == slip.company,
              "Original Material Issue Company or purpose mismatch.")
     rows = frappe.db.sql(
-        "SELECT name,item_code,s_warehouse,t_warehouse,transfer_qty,withdrawal_slip_item,"
+        "SELECT name,item_code,s_warehouse,t_warehouse,transfer_qty,withdrawal_slip_item,stock_uom,"
         "department,expense_account,cost_center,ccpc_equipment_at_issue,ccpc_equipment_code_at_issue,"
         "ccpc_item_group_at_issue,ccpc_expense_mapping_revision,ccpc_center_mapping_revision,"
         "ccpc_center_assignment_source FROM `tabStock Entry Detail` "
@@ -97,17 +111,26 @@ def _read_original_issue(slip_name, voucher, row_name, *, allow_history=False, b
     _require(len(children) == 1 and children[0].item_code == row.item_code,
              "Original Withdrawal item mismatch.")
     child = children[0]
-    qty = _integer(row.transfer_qty)
-    returned = _integer(child.returned_qty)
-    _require(qty > 0 and _integer(child.issued_qty) == qty and
-             0 <= returned <= qty and _integer(child.net_used_qty) == qty-returned,
+    quantity = _integer if billing_pair is None else _billing_quantity
+    qty = quantity(row.transfer_qty)
+    returned = quantity(child.returned_qty)
+    _require(qty > 0 and quantity(child.issued_qty) == qty and
+             0 <= returned <= qty and quantity(child.net_used_qty) == qty-returned,
              "Original issue tracking mismatch.")
     _require(allow_history or returned == 0,
              "Only original issue without recorded returns is supported.")
     item = frappe.db.get_value("Item",row.item_code,
-                               ["is_stock_item","has_serial_no","has_batch_no","valuation_method"],as_dict=True)
+                               ["is_stock_item","has_serial_no","has_batch_no","valuation_method","stock_uom"],as_dict=True)
     _require(item and item.is_stock_item and not item.has_serial_no and not item.has_batch_no
              and item.valuation_method == "Moving Average", "Plain Moving Average stock item required.")
+    if billing_pair is not None:
+        _require(row.stock_uom and row.stock_uom==item.stock_uom,
+                 "Original material stock UOM mismatch.")
+        uom=frappe.db.sql("SELECT must_be_whole_number FROM `tabUOM` WHERE name=%s FOR UPDATE",
+                          (row.stock_uom,),as_dict=True)
+        _require(len(uom)==1,"Original material UOM missing.")
+        _require(not uom[0].must_be_whole_number or qty==qty.to_integral_value(),
+                 "Fractional billing quantity is not permitted by the source UOM.")
     _require(frappe.db.get_value("Company",entry.company,"default_currency") == "PHP",
              "Only PHP company accounting is supported.")
     sle = frappe.db.sql(
@@ -115,7 +138,7 @@ def _read_original_issue(slip_name, voucher, row_name, *, allow_history=False, b
         "WHERE voucher_type='Stock Entry' AND voucher_no=%s AND voucher_detail_no=%s AND is_cancelled=0 FOR UPDATE",
         (voucher,row_name), as_dict=True)
     _require(len(sle)==1 and sle[0].item_code==row.item_code and sle[0].warehouse==row.s_warehouse
-             and sle[0].company==entry.company and -_integer(sle[0].actual_qty)==qty,
+             and sle[0].company==entry.company and -quantity(sle[0].actual_qty)==qty,
              "Original active Stock Ledger evidence mismatch.")
     cents = -_integer(sle[0].stock_value_difference,100)
     _require(all((row.expense_account,row.cost_center,row.ccpc_item_group_at_issue,
@@ -135,8 +158,15 @@ def _read_original_issue(slip_name, voucher, row_name, *, allow_history=False, b
     _require(expenses and all(g.department==row.department and g.cost_center==row.cost_center for g in expenses)
              and sum(_integer(g.debit,100)-_integer(g.credit,100) for g in expenses)==cents,
              "Original mapped Department expense mismatch.")
-    allocate_return(issued_qty=qty,issue_cost_cents=cents,returned_qty=0,
-                    returned_cost_cents=0,requested_qty=1)
+    if billing_pair is None:
+        allocate_return(issued_qty=qty,issue_cost_cents=cents,returned_qty=0,
+                        returned_cost_cents=0,requested_qty=1)
+    else:
+        _require(cents>0,"Original issue quantity and cost must be positive.")
+        # Billing requires a cent-exact unit rate, without invoking the whole-unit
+        # physical return allocator. Integer arithmetic avoids rounding.
+        milli=_integer(qty,1000)
+        _require((cents*1000)%milli==0,"Original cost per stock unit must be exact in cents.")
     return OriginalIssue(slip_name,voucher,row_name,entry.company,row.item_code,row.s_warehouse,
                          row.department,row.expense_account,row.cost_center,row.ccpc_equipment_at_issue or "",
                          row.ccpc_equipment_code_at_issue or "",row.ccpc_item_group_at_issue,
