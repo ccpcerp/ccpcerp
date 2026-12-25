@@ -78,7 +78,7 @@ def _rows(issuing, requesting, start, end, *, claimed_batch=None):
         result.append(dict(stock_entry=source.voucher,stock_entry_detail=source.row,
             withdrawal_slip=source.slip,withdrawal_slip_item=d.withdrawal_slip_item,
             posting_date=source.posting_date,posting_time=h.posting_time,item_code=source.item,
-            item_name=d.item_name,stock_uom=d.stock_uom,quantity=source.quantity,
+            item_name=d.item_name,stock_uom=d.stock_uom,quantity=float(source.quantity),
             frozen_basic_rate=source.unit_cost_cents/100,frozen_basic_amount=source.cost_cents/100,
             valuation_rate_snapshot=source.unit_cost_cents/100,amount_snapshot=source.cost_cents/100,
             requesting_department=source.requesting_department,requesting_section=w.section,
@@ -99,7 +99,7 @@ def validate_review_insert(doc):
 
 def _validate_rows(doc, expected):
     _require(len(doc.items or [])==len(expected),"Monthly billing source membership mismatch.")
-    numeric={"quantity":1,"frozen_basic_rate":100,"frozen_basic_amount":100,
+    numeric={"quantity":1000,"frozen_basic_rate":100,"frozen_basic_amount":100,
              "valuation_rate_snapshot":100,"amount_snapshot":100}
     for row,values in zip(doc.items,expected):
         for field,value in values.items():
