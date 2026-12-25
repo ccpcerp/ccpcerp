@@ -1,10 +1,11 @@
 """Locked, read-only billing source evidence. No batch creation or invoice posting.
 
-Initial review scope: one whole-unit Moving Average PHP issue, no returns,
+Initial review scope: one exact-quantity Moving Average PHP issue, no returns,
 no equipment/job order, exact posted cost and signed issuer finance evidence.
 The caller must keep the transaction through any later claim/posting operation.
 """
 from dataclasses import dataclass
+from decimal import Decimal
 
 import frappe
 from frappe.utils import getdate
@@ -24,7 +25,7 @@ class BillingSource:
     requesting_department: str
     issuing_department: str
     item: str
-    quantity: int
+    quantity: int | Decimal
     cost_cents: int
     unit_cost_cents: int
     posting_date: str
@@ -72,7 +73,7 @@ def _read_billing_source(slip_name, voucher, row_name, issuing, requesting, peri
                           "WHERE name=%s AND parent=%s FOR UPDATE", (row_name,voucher),as_dict=True)
     _require(len(details)==1, "Original issue detail missing.")
     d=details[0]
-    unit=source.cost_cents//source.quantity
+    unit=(source.cost_cents*1000)//_integer(source.quantity,1000)
     _require(_integer(d.basic_rate,100)==unit and _integer(d.valuation_rate,100)==unit
              and _integer(d.basic_amount,100)==source.cost_cents and _integer(d.amount,100)==source.cost_cents,
              "Original detail rates or amounts differ from posted ledger cost.")
