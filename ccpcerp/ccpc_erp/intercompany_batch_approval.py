@@ -14,7 +14,7 @@ from ccpcerp.ccpc_erp.intercompany_billing_authority import (
     CHECKER_ROLE, require_billing_actor, require_distinct_billing_review,
 )
 from ccpcerp.ccpc_erp.intercompany_batch_prepare import BATCH, _scope, _rows, _validate_rows
-from ccpcerp.ccpc_erp.linked_return_source import _integer, _require
+from ccpcerp.ccpc_erp.linked_return_source import _integer, _require, _billing_quantity_token
 
 
 def approve_monthly_batch(name):
@@ -58,12 +58,13 @@ def approve_monthly_batch(name):
 def approval_digest(name,key,maker,checker,approved_on,total,expected):
     # Hash the exact verified frozen source membership and values. Monetary
     # values are canonical integer cents, not floating point JSON numbers.
-    numeric={"quantity":1,"frozen_basic_rate":100,"frozen_basic_amount":100,
+    numeric={"frozen_basic_rate":100,"frozen_basic_amount":100,
              "valuation_rate_snapshot":100,"amount_snapshot":100}
     payload={
         "batch":name,"scope":key,"maker":maker,"checker":checker,
         "approved_on":str(approved_on),"total_cents":total,
-        "rows":[{field:(_integer(value,numeric[field]) if field in numeric else str(value or ""))
+        "rows":[{field:(_billing_quantity_token(value) if field=="quantity" else
+                        _integer(value,numeric[field]) if field in numeric else str(value or ""))
                  for field,value in row.items()} for row in expected],
     }
     return hashlib.sha256(json.dumps(payload,ensure_ascii=False,sort_keys=True,
