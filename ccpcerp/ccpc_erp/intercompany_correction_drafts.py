@@ -74,7 +74,7 @@ def _check_note(note,original,total,day, *, submitted=False):
                  and row.description==source.description and row.uom==source.uom
                  and row.get(item_account)==source.get(item_account) and row.cost_center==source.cost_center
                  and (sales or row.department==source.department)
-                 and _integer(row.qty)==-_integer(source.qty)
+                 and _integer(row.qty,1000)==-_integer(source.qty,1000)
                  and _integer(row.rate,100)==_integer(source.rate,100)
                  and _integer(row.net_amount,100)==-_integer(source.net_amount,100)
                  and _integer(row.conversion_factor,100)==_integer(source.conversion_factor,100),
