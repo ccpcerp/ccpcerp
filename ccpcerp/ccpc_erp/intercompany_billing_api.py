@@ -19,7 +19,7 @@ from ccpcerp.ccpc_erp.intercompany_billing_authority import (
     PREPARER_ROLE,CHECKER_ROLE,require_billing_actor,require_named_billing_role,
 )
 from ccpcerp.ccpc_erp.linked_return_policy import ReturnPolicyError
-from ccpcerp.ccpc_erp.linked_return_source import _integer,_require
+from ccpcerp.ccpc_erp.linked_return_source import _integer,_require,_billing_quantity_token
 
 UI_KEY="ccpc_intercompany_ui_review_pairs"
 
@@ -111,15 +111,15 @@ def _frozen_lines(batch):
     _require(len({row.stock_entry_detail for row in rows})==len(rows),"Duplicate frozen billing source.")
     total=0
     for idx,row in enumerate(rows,1):
-        qty=_integer(row.quantity)
+        qty=_integer(row.quantity,1000)
         rate=_integer(row.pop("frozen_basic_rate"),100)
         amount=_integer(row.pop("frozen_basic_amount"),100)
         valuation=_integer(row.pop("valuation_rate_snapshot"),100)
         snapshot=_integer(row.pop("amount_snapshot"),100)
         _require(row.idx==idx and bool(row.stock_entry_detail and row.stock_entry and row.withdrawal_slip)
-                 and qty>0 and rate>0 and amount==qty*rate
+                 and qty>0 and rate>0 and amount*1000==qty*rate
                  and valuation==rate and snapshot==amount,"Frozen billing line arithmetic mismatch.")
-        row.update(quantity=qty,unit_cost_cents=rate,amount_cents=amount,
+        row.update(quantity=_billing_quantity_token(row.quantity),unit_cost_cents=rate,amount_cents=amount,
                    valuation_rate_cents=valuation,valuation_amount_cents=snapshot)
         total+=amount
     _require(total==batch.total_cents,"Frozen billing line total mismatch.")
