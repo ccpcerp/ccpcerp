@@ -158,7 +158,7 @@ def _check_invoice(batch,invoice,defaults,total,party,code,*,submitted=False):
             "recharge_item":row.item_code==code[source.stock_uom],
             "source_description":row.description==_description(source),
             "uom":row.uom==source.stock_uom,
-            "quantity":_integer(row.qty)==_integer(source.quantity),
+            "quantity":_integer(row.qty,1000)==_integer(source.quantity,1000),
             "conversion_factor":_integer(row.conversion_factor,100)==100,
             "rate":_integer(row.rate,100)==_integer(source.frozen_basic_rate,100),
             "net_amount":_integer(row.net_amount,100)==_integer(source.frozen_basic_amount,100),
