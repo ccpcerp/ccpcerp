@@ -2,8 +2,8 @@
 from uuid import uuid4
 
 import frappe
-from frappe.utils import getdate, get_datetime, nowdate
-from erpnext.controllers.sales_and_purchase_return import make_return_doc
+from frappe.utils import flt, getdate, get_datetime, nowdate
+from frappe.model.mapper import map_doc, map_child_doc
 
 from ccpcerp.ccpc_erp.intercompany_billing_correction import _read_billing_correction_context
 from ccpcerp.ccpc_erp.intercompany_correction_request import REQUEST, _check_indexes, _request_digest, _digest
@@ -85,14 +85,99 @@ def _check_note(note,original,total,day, *, submitted=False):
                  "Correction draft unexpectedly has ledger evidence.")
 
 
-def _insert_note(original,total,day):
-    # Native mapper intentionally retains its own read/create permission checks.
-    note=make_return_doc(original.doctype,original.name)
+def _build_approved_note(original,total,day):
+    """Map a locked, fully validated billing original to one native draft.
+
+    This private builder is reachable only after _approved_request has checked
+    the original named checker, both Company grants, request fingerprints,
+    scopes, source membership and wholly unpaid GL/PLE evidence. It consumes the
+    verified document object, not an arbitrary user-supplied DocType or name.
+    Use the native field/child mapping primitives, not the ordinary Desk
+    make_return_doc entrypoint (which requires broad invoice create/read).
+    No permission grant, user switch, global ignore flag or mapper patch.
+    Native insert/validation and the protected-object token remain mandatory.
+    """
+    sales=original.doctype=="Sales Invoice"
+    _require(original.doctype in ("Sales Invoice","Purchase Invoice")
+             and original.docstatus==1 and not original.is_return and not original.update_stock
+             and not original.get("is_pos") and not original.get("is_paid")
+             and not original.get("taxes") and not original.get("advances") and not original.get("payments")
+             and not original.get("taxes_and_charges") and not flt(original.get("discount_amount"))
+             and not flt(original.get("additional_discount_percentage"))
+             and _integer(original.grand_total,100)==total
+             and _integer(original.outstanding_amount,100)==total,
+             "Controlled correction source is outside full unpaid non-stock scope.")
+    item_ref="sales_invoice_item" if sales else "purchase_invoice_item"
+    dt=original.doctype
+    table_maps={dt:{"doctype":dt,"validation":{"docstatus":["=",1]}},
+                dt+" Item":{"doctype":dt+" Item"},
+                "Payment Schedule":{"doctype":"Payment Schedule"}}
+    note=frappe.new_doc(dt)
+    note.run_method("before_mapping",original,table_maps)
+    map_doc(original,note,table_maps[dt])
+    note.set("items",[])
+    for source in original.items:
+        _require(source.doctype==dt+" Item" and source.parent==original.name
+                 and _integer(source.qty,1000)>0 and not source.get("is_free_item")
+                 and not any(source.get(k) for k in
+                    ("sales_order","delivery_note","purchase_order","purchase_receipt",
+                     "so_detail","dn_detail","po_detail","pr_detail","asset",
+                     "serial_no","batch_no","serial_and_batch_bundle","rejected_serial_no"))
+                 and not flt(source.get("rejected_qty")),
+                 "Controlled correction source row is outside non-stock scope.")
+        row=map_child_doc(source,note,table_maps[dt+" Item"],original)
+        row.qty=-flt(source.qty)
+        row.stock_qty=-flt(source.get("stock_qty"))
+        row.set(item_ref,source.name)
+        row.pricing_rules=None
+        if not sales:
+            row.received_qty=-flt(source.get("received_qty"))
+            row.rejected_qty=0
+        for field in ("tax_withholding_category","apply_tds"):
+            if row.meta.has_field(field):
+                row.set(field,source.get(field))
+    note.is_return=1
+    note.return_against=original.name
     note.inter_company_invoice_reference=None
     note.update_stock=0
     note.update_outstanding_for_self=0
+    note.ignore_pricing_rule=1
+    note.set("pricing_rules",[])
+    note.set("taxes",[])
+    note.set("advances",[])
+    note.taxes_and_charges=None
+    note.set_warehouse=""
     note.posting_date=day
     note.set_posting_time=1
+    note.set("payment_schedule",[])
+    if sales:
+        note.is_debit_note=0
+        note.is_pos=0
+        note.consolidated_invoice=""
+        note.pos_closing_entry=""
+        note.party_account_currency=original.party_account_currency
+        note.set("payments",[])
+        note.update_billed_amount_in_delivery_note=True
+        for source in original.get("payment_schedule") or []:
+            term=map_child_doc(source,note,table_maps["Payment Schedule"],original)
+            term.payment_amount=-flt(source.payment_amount)
+        if not note.select_print_heading:
+            note.select_print_heading=frappe.get_cached_value("Print Heading",frappe._("Credit Note"))
+    else:
+        note.paid_amount=0
+        note.base_paid_amount=0
+        note.payment_terms_template=""
+        note.select_print_heading=frappe.get_cached_value("Print Heading",frappe._("Debit Note"))
+    note.tax_withholding_group=original.tax_withholding_group
+    note.ignore_tax_withholding_threshold=original.ignore_tax_withholding_threshold
+    note.run_method("calculate_taxes_and_totals")
+    note.run_method("after_mapping",original)
+    note.set_onload("load_after_mapping",True)
+    return note
+
+
+def _insert_note(original,total,day):
+    note=_build_approved_note(original,total,day)
     note.flags["_ccpc_correction_draft_token"]=_CORRECTION_DRAFT_TOKEN
     note.flags["_ccpc_correction_original"]=original.name
     try:
