@@ -54,13 +54,15 @@ class TestPMSchema(unittest.TestCase):
         self.assertEqual(history["paper_reference"]["reqd"], 0)
         self.assertFalse(any("verified" in k or "approved_by" in k for k in history))
 
-    def test_schema_stage_controller_guard(self):
+    def test_private_service_controller_guard(self):
         for slug, name in (("ccpc_pm_schedule", "CCPCPMSchedule"),
                            ("ccpc_pm_occurrence", "CCPCPMOccurrence")):
             tree = ast.parse((ROOT / slug / (slug + ".py")).read_text())
             controller = next(n for n in tree.body if isinstance(n, ast.ClassDef))
             self.assertEqual(controller.name, name)
             methods = {n.name: n for n in controller.body if isinstance(n, ast.FunctionDef)}
-            for hook in ("before_insert", "validate", "on_trash"):
-                self.assertEqual(ast.unparse(methods[hook].body[0]), "self._hold()")
-            self.assertIn("frappe.PermissionError", ast.unparse(methods["_hold"]))
+            for hook in ("before_insert", "validate"):
+                self.assertEqual(ast.unparse(methods[hook].body[0]), "require_service(self, frappe)")
+            self.assertEqual(ast.unparse(methods["on_trash"].body[0]), "forbid_delete(frappe)")
+            if slug == "ccpc_pm_occurrence":
+                self.assertIn("not self.is_new()", ast.unparse(methods["validate"]))
