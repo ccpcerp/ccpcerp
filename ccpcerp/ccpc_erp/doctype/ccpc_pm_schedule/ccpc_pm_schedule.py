@@ -1,17 +1,16 @@
-"""Schema-only stage: writes remain disabled until reviewed service integration."""
+"""Protected PM record; normal Desk/API writes are not authorized."""
 import frappe
 from frappe.model.document import Document
+
+from ccpcerp.ccpc_erp.pm_write_guard import forbid_delete, require_service
 
 
 class CCPCPMSchedule(Document):
     def before_insert(self):
-        self._hold()
+        require_service(self, frappe)
 
     def validate(self):
-        self._hold()
+        require_service(self, frappe)
 
     def on_trash(self):
-        self._hold()
-
-    def _hold(self):
-        frappe.throw("PM write service is not enabled.", frappe.PermissionError)
+        forbid_delete(frappe)
