@@ -32,7 +32,7 @@ def render_worklist(report):
         cells = (
             _e(row["equipment_number"])+"<br>"+_e(row["equipment_description"]),
             _e(row["section"])+"<br>"+_e(row["physical_location"]),
-            _e(row["maintenance_point"]),
+            _e(row["maintenance_point"])+"<br>Cycle "+_e(row["sequence"])+" / Rev "+_e(row["revision"]),
             lubricant+"<br>"+qty,
             _e(row["last_completion"]), due, "", "", "",
         )
