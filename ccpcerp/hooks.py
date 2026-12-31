@@ -257,6 +257,7 @@ after_install = "ccpcerp.ccpc_erp.finance_doctype_security.harden_finance_mappin
 # Roles are defined before Page JSON sync (and before app installation),
 # but no named user, source DocPerm or Company permission is ever assigned.
 before_install = [
+	"ccpcerp.ccpc_erp.pm_roles.ensure_lubrication_role",
 	"ccpcerp.setup.ensure_ccpc_group_executive_reporting_role",
 	"ccpcerp.setup.ensure_bc_finance_mapping_roles",
 ]
