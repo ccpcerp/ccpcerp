@@ -24,6 +24,7 @@
     "instruction_reference",
     "lubricant",
     "lubricant_specification",
+    "planned_quantity_recorded",
     "planned_quantity",
     "quantity_uom",
     "actual_quantity_recorded",
@@ -176,6 +177,14 @@
       "fieldname": "lubricant_specification",
       "fieldtype": "Data",
       "label": "Approved Lubricant Specification",
+      "reqd": 0,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "planned_quantity_recorded",
+      "fieldtype": "Check",
+      "label": "Planned Quantity Recorded",
       "reqd": 0,
       "read_only": 1,
       "no_copy": 1
