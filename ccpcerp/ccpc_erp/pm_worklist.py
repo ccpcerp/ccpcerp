@@ -4,11 +4,14 @@ No whitelist, occurrence generation, transaction commit or scheduler dependency.
 The caller must use an admitted fresh request/consistent read context. Native
 permission checks may populate framework caches; no cache freshness claim.
 """
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
 import frappe
 
 from ccpcerp.ccpc_erp import pm_state as state
 from ccpcerp.ccpc_erp.pm_recurrence import CATEGORIES, due_on
-from ccpcerp.ccpc_erp.pm_service import PLANNER, PERFORMER, _enabled, _require, _today
+from ccpcerp.ccpc_erp.pm_service import PLANNER, PERFORMER, _enabled, _require
 
 MAX_REPORT_ROWS = 1000
 
@@ -81,7 +84,8 @@ def due_worklist(*, company, department, category, through, start=None,
     excluded = 0
     equipment = {}
     sections = {}
-    today = _today()
+    printed_at = datetime.now(ZoneInfo("Asia/Manila"))
+    today = printed_at.date()
     for row in candidates:
         # SQL collations may compare equivalent but non-identical names.
         _require(row.company == company and row.department == department and row.category == category
@@ -132,4 +136,5 @@ def due_worklist(*, company, department, category, through, start=None,
     return dict(company=company, department=department, category=category, section=section,
                 start=begin.isoformat() if begin else None, through=end.isoformat(),
                 include_overdue=include_overdue, as_of=today.isoformat(),
+                printed_at=printed_at.isoformat(timespec="seconds"),
                 rows=output, unavailable_count=excluded)
