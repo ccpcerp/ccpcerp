@@ -41,7 +41,7 @@ def render_worklist(report):
         lines.append('<tr><td colspan="9">No outstanding activities in the selected scope.</td></tr>')
     info = ("Company: "+_e(report["company"])+" | Department: "+_e(report["department"])
             +" | Section: "+_e(report["section"] or "All")
-            +" | Through: "+_e(report["through"])+" | As of: "+_e(report["as_of"]))
+            +" | Through: "+_e(report["through"])+" | Generated: "+_e(report["printed_at"]))
     range_info = ("From: "+_e(report["start"] or "Not limited")
                   +" | Include earlier overdue: "+("Yes" if report["include_overdue"] else "No"))
     notice = ("Unavailable schedules excluded: "+_e(report["unavailable_count"])
