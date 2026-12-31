@@ -9,8 +9,10 @@ function ccpcPMSelected(rows, entries, today) {
         if (!entry?.selected) continue;
         if (!/^\d{4}-\d{2}-\d{2}$/.test(entry.date) || entry.date > today)
             throw Error("Enter a valid actual completion date for every selected activity.");
-        result.push({schedule:row.schedule, sequence:row.sequence, revision:row.revision,
-            due:row.due, completed_on:entry.date});
+        const payload={schedule:row.schedule, sequence:row.sequence, revision:row.revision,
+            due:row.due, completed_on:entry.date};
+        if(entry.remarks)payload.remarks=entry.remarks.trim();
+        result.push(payload);
     }
     if (!result.length || result.length > 200)
         throw Error("Select 1 to 200 completed activities.");
@@ -82,7 +84,7 @@ if (typeof frappe !== "undefined") {
             const count=$("<span class='mr-2'></span>").appendTo(controls);
             const table=$("<table class='table table-bordered table-sm'></table>").appendTo($("<div class='table-responsive'></div>").appendTo(result));
             const head=$("<tr></tr>").appendTo($("<thead></thead>").appendTo(table));
-            ["Select","Equipment","Description","Point","Lubricant","Due","Actual completion date"].forEach(x=>$("<th></th>").text(__(x)).appendTo(head));
+            ["Select","Equipment","Description","Point","Lubricant","Due","Actual completion date","Remarks (optional)"].forEach(x=>$("<th></th>").text(__(x)).appendTo(head));
             const tbody=$("<tbody></tbody>").appendTo(table);
             const rowInputs=new Map();
             const updateCount=()=>count.text(Array.from(entries.values()).filter(e=>e.selected).length+" "+__("selected"));
@@ -95,6 +97,8 @@ if (typeof frappe !== "undefined") {
                     [row.lubricant,row.lubricant_specification].filter(Boolean).join(" / "),
                     row.due+(row.overdue?" ("+__("Overdue")+")":"")].forEach(x=>$("<td></td>").text(x||"").appendTo(tr));
                 const date=$("<input type='date' class='form-control'>").attr("max",report.as_of).attr("aria-label",__("Actual completion date")+": "+row.equipment_number+" "+row.maintenance_point).appendTo($("<td></td>").appendTo(tr));
+                const remarks=$("<input type=\'text\' class=\'form-control\' maxlength=\'2000\'>").attr("aria-label",__("Remarks")+": "+row.equipment_number+" "+row.maintenance_point).appendTo($("<td></td>").appendTo(tr));
+                remarks.on("input",()=>{entry.remarks=remarks.val();});
                 rowInputs.set(row.schedule,date);
                 check.on("change",()=>{entry.selected=check.prop("checked");updateCount();});
                 date.on("input change",()=>{entry.date=date.val();});
