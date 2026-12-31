@@ -122,8 +122,12 @@ if (typeof frappe !== "undefined") {
                 try {
                     const saved=await call("save_completions",{company:current.company,department:current.department,
                         category:current.category,rows:JSON.stringify(selected)});
+                    if(!Array.isArray(saved)||saved.length!==selected.length ||
+                        new Set(saved.map(x=>x.schedule)).size!==selected.length ||
+                        selected.some(x=>!saved.some(y=>y.schedule===x.schedule&&y.occurrence&&y.next_due)))
+                        throw Error("Unconfirmed completion response");
                     invalidate();
-                    status.text((Array.isArray(saved)?saved.length:selected.length)+" "+__("activities saved. Reloading due list."));
+                    status.text(saved.length+" "+__("activities saved. Reloading due list."));
                     await loadReport();
                 } catch (_) {
                     invalidate();status.text(__("Save result uncertain or rejected. Reload the due list before trying again."));
