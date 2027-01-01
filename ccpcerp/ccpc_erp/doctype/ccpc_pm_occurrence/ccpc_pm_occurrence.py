@@ -16,3 +16,6 @@ class CCPCPMOccurrence(Document):
 
     def on_trash(self):
         forbid_delete(frappe)
+
+    def before_rename(self, old, new, merge=False):
+        frappe.throw("Maintenance record identities cannot be renamed.", frappe.PermissionError)
