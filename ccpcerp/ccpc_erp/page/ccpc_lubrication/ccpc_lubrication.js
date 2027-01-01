@@ -24,6 +24,7 @@ if (typeof frappe !== "undefined") {
         const page = frappe.ui.make_app_page({parent:wrapper,title:__("Lubrication Management"),single_column:true});
         const body = $("<div class='p-3'></div>").appendTo(page.body);
         const canSave = frappe.user_roles.includes("Lubrication Personnel");
+        const canPlan = frappe.user_roles.includes("Maintenance Supervisor");
         $("<p class='text-muted'></p>").text(__("Print one departmental worklist. Record only work actually performed, after paper supervisor sign-off.")).appendTo(body);
         const filters = $("<div class='row'></div>").appendTo(body);
         const field = (label, input) => {
@@ -39,6 +40,7 @@ if (typeof frappe !== "undefined") {
         const refreshScopes = $("<button type='button' class='btn btn-default mr-2'></button>").text(__("Refresh departments")).appendTo(body);
         const load = $("<button type='button' class='btn btn-primary mr-2'></button>").text(__("Load due list")).appendTo(body);
         const print = $("<button type='button' class='btn btn-default'></button>").text(__("Print due list")).appendTo(body);
+        const setup = $("<button type='button' class='btn btn-default ml-2'></button>").text(__("New lubrication schedule")).appendTo(body).toggle(canPlan);
         const status = $("<p class='mt-3'></p>").attr("aria-live","polite").appendTo(body);
         const result = $("<div></div>").appendTo(body);
         let scopes = [], report = null, entries = new Map(), busy = false, epoch = 0;
@@ -48,7 +50,7 @@ if (typeof frappe !== "undefined") {
         })).message;
         const setBusy = flag => {
             busy=flag;
-            inputs.add(refreshScopes).add(load).prop("disabled",flag);
+            inputs.add(refreshScopes).add(load).add(setup).prop("disabled",flag);
             result.find("input,button").prop("disabled",flag);
             print.prop("disabled",flag || !report);
         };
@@ -152,6 +154,60 @@ if (typeof frappe !== "undefined") {
             }catch(_){invalidate();status.text(__("Unable to load authorized worklist."));}
             finally{setBusy(false);if(!canSave)result.find("input").prop("disabled",true);}
         };
+        setup.on("click",()=>{
+            if(busy||!canPlan)return;
+            let current;
+            try{current=args();}catch(e){status.text(e.message);return;}
+            let submitting=false;
+            const dialog=new frappe.ui.Dialog({
+                title:__("New lubrication schedule"),
+                fields:[
+                    {fieldtype:"Data",fieldname:"company_label",label:__("Company"),default:current.company,read_only:1},
+                    {fieldtype:"Data",fieldname:"department_label",label:__("Department"),default:current.department,read_only:1},
+                    {fieldtype:"Link",fieldname:"equipment",label:__("Equipment"),options:"Equipment Registry",reqd:1,
+                        get_query:()=>({filters:{company:current.company,department:current.department,status:"Active"}})},
+                    {fieldtype:"Select",fieldname:"category",label:__("Activity"),options:PM_CATEGORIES.join("\n"),default:current.category,reqd:1},
+                    {fieldtype:"Data",fieldname:"maintenance_point",label:__("Lubrication point"),reqd:1},
+                    {fieldtype:"Small Text",fieldname:"task_description",label:__("Task description"),reqd:1},
+                    {fieldtype:"Small Text",fieldname:"instruction_reference",label:__("Approved instruction / quantity record reference"),reqd:1},
+                    {fieldtype:"Link",fieldname:"lubricant",label:__("Lubricant Item (optional)"),options:"Item",get_query:()=>({filters:{disabled:0}})},
+                    {fieldtype:"Data",fieldname:"lubricant_specification",label:__("Approved lubricant specification")},
+                    {fieldtype:"Float",fieldname:"planned_quantity",label:__("Required quantity per activity"),precision:3,reqd:1},
+                    {fieldtype:"Link",fieldname:"quantity_uom",label:__("Quantity unit"),options:"UOM",reqd:1},
+                    {fieldtype:"Select",fieldname:"recurrence_mode",label:__("Recurrence"),options:"\nFixed Anchor\nCompletion Based",reqd:1},
+                    {fieldtype:"Int",fieldname:"interval_count",label:__("Interval"),reqd:1},
+                    {fieldtype:"Select",fieldname:"interval_unit",label:__("Interval unit"),options:"\nDays\nWeeks\nMonths\nYears",reqd:1},
+                    {fieldtype:"Date",fieldname:"first_due",label:__("Approved first due date"),reqd:1},
+                    {fieldtype:"Date",fieldname:"earliest_completion",label:__("Earliest permitted actual completion date"),reqd:1}
+                ],
+                primary_action_label:__("Create schedule"),
+                primary_action:async values=>{
+                    if(submitting||busy)return;
+                    if(!values.lubricant&&!values.lubricant_specification){
+                        frappe.msgprint(__("Enter an approved lubricant Item or specification."));return;
+                    }
+                    if(!(Number(values.planned_quantity)>0)||!values.quantity_uom||
+                        !Number.isInteger(Number(values.interval_count))||Number(values.interval_count)<1){
+                        frappe.msgprint(__("Enter positive approved quantity, unit and interval."));return;
+                    }
+                    const {company_label,department_label,...details}=values;
+                    details.interval_count=Number(details.interval_count);
+                    details.planned_quantity=Number(details.planned_quantity);
+                    submitting=true;dialog.get_primary_btn().prop("disabled",true);setBusy(true);
+                    try{
+                        const name=await call("setup_schedule",{company:current.company,department:current.department,
+                            details:JSON.stringify(details)});
+                        if(typeof name!=="string"||!name.startsWith("PM-S-"))throw Error("Unconfirmed setup response");
+                        dialog.hide();invalidate();
+                        status.text(__("Schedule created. Reload the due list to view it when due."));
+                    }catch(_){
+                        dialog.hide();invalidate();
+                        status.text(__("Schedule setup rejected or result uncertain. Review the equipment schedule before retrying."));
+                    }finally{setBusy(false);}
+                }
+            });
+            dialog.show();
+        });
         load.on("click",loadReport);refreshScopes.on("click",refresh);
         print.on("click",async()=>{
             if(busy||!report)return;
