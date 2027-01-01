@@ -11,6 +11,7 @@ on:
       - ccpcerp/ccpc_erp/pm_service.py
       - ccpcerp/ccpc_erp/pm_worklist.py
       - ccpcerp/ccpc_erp/pm_print.py
+      - ccpcerp/ccpc_erp/test_pm_print_quantity.py
       - ccpcerp/ccpc_erp/pm_api.py
       - ccpcerp/ccpc_erp/pm_history.py
       - ccpcerp/ccpc_erp/doctype/equipment_registry/**
@@ -35,7 +36,7 @@ jobs:
       - name: Calendar, worklist and schema contract tests
         run: |
           python3 --version
-          python3 -B -m unittest -v ccpcerp.ccpc_erp.test_pm_recurrence ccpcerp.ccpc_erp.test_pm_schema ccpcerp.ccpc_erp.test_pm_state
+          python3 -B -m unittest -v ccpcerp.ccpc_erp.test_pm_recurrence ccpcerp.ccpc_erp.test_pm_schema ccpcerp.ccpc_erp.test_pm_state ccpcerp.ccpc_erp.test_pm_print_quantity
           python3 -m py_compile ccpcerp/ccpc_erp/pm_service.py ccpcerp/ccpc_erp/pm_write_guard.py ccpcerp/ccpc_erp/pm_worklist.py ccpcerp/ccpc_erp/pm_print.py ccpcerp/ccpc_erp/pm_api.py ccpcerp/ccpc_erp/pm_roles.py ccpcerp/ccpc_erp/pm_history.py
           node --check ccpcerp/ccpc_erp/doctype/equipment_registry/equipment_registry.js
           node --check ccpcerp/ccpc_erp/page/ccpc_lubrication/ccpc_lubrication.js
