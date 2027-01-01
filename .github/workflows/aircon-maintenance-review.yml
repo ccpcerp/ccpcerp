@@ -6,6 +6,8 @@ on:
     paths:
       - ccpcerp/ccpc_erp/aircon_state.py
       - ccpcerp/ccpc_erp/test_aircon_state.py
+      - ccpcerp/ccpc_erp/aircon_print.py
+      - ccpcerp/ccpc_erp/test_aircon_print.py
       - ccpcerp/ccpc_erp/pm_recurrence.py
       - ccpcerp/ccpc_erp/pm_state.py
       - .github/workflows/aircon-maintenance-review.yml
@@ -20,4 +22,4 @@ jobs:
         with:
           persist-credentials: false
       - name: Aircon calendar and location rules
-        run: python3 -B -m unittest -v ccpcerp.ccpc_erp.test_aircon_state
+        run: python3 -B -m unittest -v ccpcerp.ccpc_erp.test_aircon_state ccpcerp.ccpc_erp.test_aircon_print
