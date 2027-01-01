@@ -17,15 +17,16 @@ def render_worklist(report):
         raise ValueError("Unknown lubrication activity")
     title = "DUE FOR " + report["category"].upper()
     headings = ("Equipment / description", "Section / location", "Lubrication point",
-                "Lubricant / planned qty", "Last completed", "Due date",
+                "Lubricant / required qty", "Last completed", "Due date",
                 "Actual completion date", "Actual qty / UOM", "Remarks")
     header = "".join("<th>"+_e(h)+"</th>" for h in headings)
     lines = []
     for row in report["rows"]:
         if row["category"] != report["category"]:
             raise ValueError("Mixed worklist category")
-        qty = "" if row["planned_quantity"] is None else (
-            _e(row["planned_quantity"])+" "+_e(row["quantity_uom"]))
+        qty = ("<strong>Quantity not configured — confirm before servicing</strong>"
+               if row["planned_quantity"] is None or not row["quantity_uom"]
+               else "<strong>"+_e(row["planned_quantity"])+" "+_e(row["quantity_uom"])+"</strong>")
         lubricant = " / ".join(_e(x) for x in
             (row["lubricant"], row["lubricant_specification"]) if x)
         due = _e(row["due"]) + (" (Overdue)" if row["overdue"] else "")
