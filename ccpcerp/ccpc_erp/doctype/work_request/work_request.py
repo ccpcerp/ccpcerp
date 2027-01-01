@@ -194,6 +194,9 @@ def make_job_order(source_name, target_doc=None):
 					"requested_by": "requested_by",
 					"equipment_asset_assignment": "equipment_asset_assignment",
 					"asset": "asset",
+					"affected_component_assignment": "affected_component_assignment",
+					"operational_asset": "operational_asset",
+					"component_position": "component_position",
 				},
 			}
 		},
