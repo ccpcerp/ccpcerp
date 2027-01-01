@@ -1,6 +1,7 @@
 """Pure time-based aircon cleaning rules; no database or permission changes.
 
 Building and room are physical locations, not accounting departments.
+Department remains required for the existing Equipment Registry; it is not a report grouping.
 Caller must independently admit exact company/building and equipment access.
 """
 from datetime import timedelta
@@ -12,7 +13,7 @@ def schedule_key(equipment):
     return "AC-S-" + digest(text(equipment, "aircon equipment"))
 
 
-def initial_state(*, equipment, company, building, room=None, department=None,
+def initial_state(*, equipment, company, building, department, room=None,
                   first_due, earliest_completion, interval_count, interval_unit,
                   recurrence_mode):
     first, earliest = day(first_due), day(earliest_completion)
@@ -23,7 +24,7 @@ def initial_state(*, equipment, company, building, room=None, department=None,
     return dict(schedule_key=schedule_key(equipment), equipment=equipment,
                 company=text(company, "company"), building=text(building, "building"),
                 room=optional_text(room, "room") or None,
-                department=optional_text(department, "department") or None,
+                department=text(department, "department"),
                 first_due=first, earliest_completion=earliest,
                 interval_count=interval_count, interval_unit=interval_unit,
                 recurrence_mode=recurrence_mode, recurrence_anchor=first,
@@ -80,6 +81,7 @@ def due_groups(rows, *, company, through, buildings, room=None):
     for row in rows:
         if row["company"] != company or row["building"] not in allowed:
             raise ValueError("Aircon worklist outside admitted scope")
+        text(row["department"], "department")
         if row["schedule_key"] != schedule_key(row["equipment"]) or row["equipment"] in seen:
             raise ValueError("Invalid or duplicate aircon identity")
         seen.add(row["equipment"])
