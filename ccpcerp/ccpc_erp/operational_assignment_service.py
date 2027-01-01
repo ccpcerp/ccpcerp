@@ -19,7 +19,6 @@ UNIT = "CCPC Operational Asset"
 ASSIGNMENT = "Equipment Asset Assignment"
 TABLES = {dt: "tab" + dt for dt in ("User", "Company", "Department",
           "Equipment Registry", "Asset", UNIT, ASSIGNMENT)}
-MAX_OPERATIONS = 50
 
 
 def require(ok, message, permission=False):
@@ -127,31 +126,13 @@ def create_operational_asset(values):
     return atomic(work)
 
 
-def selection(close, install, reason):
-    if type(close) is not list or type(install) is not list or not 1 <= len(close)+len(install) <= MAX_OPERATIONS:
-        raise ValueError("Select 1 to 50 assignment operations")
-    closed = [text(n, "assignment") for n in close]
-    if len(set(closed)) != len(closed):
-        raise ValueError("Duplicate assignment closure")
-    prepared = []
-    for row in install:
-        if type(row) is not dict or set(row) != {"equipment","operational_asset","component_position"}:
-            raise ValueError("Invalid installation fields")
-        prepared.append({k:text(v,k) for k,v in row.items()})
-    if len({r["operational_asset"] for r in prepared}) != len(prepared):
-        raise ValueError("Duplicate physical asset selection")
-    if len({(r["equipment"],occupancy.component_key(r["component_position"])) for r in prepared}) != len(prepared):
-        raise ValueError("Duplicate component position selection")
-    return sorted(closed), sorted(prepared, key=lambda r:(r["equipment"],r["operational_asset"])), text(reason,"movement reason",2000)
-
-
 def apply_movement(*, company, close, install, reason):
     """Close and install in one transaction at actual service time.
 
     Initial installation, removal, replacement and swap use one timestamp.
     Historical/backdated entry is deliberately not accepted in this first service.
     """
-    closed, installs, reason = selection(close, install, reason)
+    closed, installs, reason = occupancy.movement_selection(close, install, reason)
 
     def work():
         actor = authority(company)
