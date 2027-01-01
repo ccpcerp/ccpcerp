@@ -1,8 +1,9 @@
 """Pure time-based aircon cleaning rules; no database or permission changes.
 
-Building and room are physical locations, not accounting departments.
+Use the existing Equipment Registry physical_location value as the group.
+Room is optional additional detail, not a separate required location master.
 Department remains required for the existing Equipment Registry; it is not a report grouping.
-Caller must independently admit exact company/building and equipment access.
+Caller must independently admit exact company/location and equipment access.
 """
 from datetime import timedelta
 from ccpcerp.ccpc_erp.pm_state import day, text, optional_text, integer, digest
@@ -13,7 +14,7 @@ def schedule_key(equipment):
     return "AC-S-" + digest(text(equipment, "aircon equipment"))
 
 
-def initial_state(*, equipment, company, building, department, room=None,
+def initial_state(*, equipment, company, physical_location, department, room=None,
                   first_due, earliest_completion, interval_count, interval_unit,
                   recurrence_mode):
     first, earliest = day(first_due), day(earliest_completion)
@@ -22,7 +23,7 @@ def initial_state(*, equipment, company, building, department, room=None,
         raise ValueError("Invalid initial recurrence")
     due_on(first, interval_count, interval_unit, 1)
     return dict(schedule_key=schedule_key(equipment), equipment=equipment,
-                company=text(company, "company"), building=text(building, "building"),
+                company=text(company, "company"), physical_location=text(physical_location, "physical location"),
                 room=optional_text(room, "room") or None,
                 department=text(department, "department"),
                 first_due=first, earliest_completion=earliest,
@@ -30,6 +31,24 @@ def initial_state(*, equipment, company, building, department, room=None,
                 recurrence_mode=recurrence_mode, recurrence_anchor=first,
                 recurrence_cycle=0, occurrence_sequence=1, revision=1,
                 last_completion=None, next_due=first, status="Active")
+
+
+def registry_state(registry, *, first_due, earliest_completion, interval_count,
+                   interval_unit, recurrence_mode, room=None):
+    """Build state from the admitted Equipment Registry snapshot, not user location text.
+
+    The future native service must lock the actual registry record, check
+    permissions and exact company/department/location scope before calling.
+    """
+    name = text(registry["name"], "equipment")
+    if registry["equipment_number"] != name or registry["status"] != "Active":
+        raise ValueError("Invalid or inactive Equipment Registry identity")
+    return initial_state(equipment=name, company=registry["company"],
+                         department=registry["department"],
+                         physical_location=registry["physical_location"], room=room,
+                         first_due=first_due, earliest_completion=earliest_completion,
+                         interval_count=interval_count, interval_unit=interval_unit,
+                         recurrence_mode=recurrence_mode)
 
 
 def transition(schedule, *, expected_sequence, expected_revision, expected_due,
@@ -65,21 +84,21 @@ def transition(schedule, *, expected_sequence, expected_revision, expected_due,
     return evidence, updates
 
 
-def due_groups(rows, *, company, through, buildings, room=None):
-    """Group an already authorized inventory by building, then room.
+def due_groups(rows, *, company, through, locations, room=None):
+    """Group an already authorized inventory by exact physical location, then room.
 
-    buildings is the caller-admitted exact set; no default cross-building
+    locations is the caller-admitted exact set; no default cross-location
     grant. This pure function is not an authorization boundary.
     """
     company = text(company, "company")
     end = day(through)
-    if type(buildings) not in (list, tuple) or not buildings:
-        raise ValueError("Explicit building scope required")
-    allowed = {text(v, "building") for v in buildings}
+    if type(locations) not in (list, tuple) or not locations:
+        raise ValueError("Explicit physical location scope required")
+    allowed = {text(v, "physical location") for v in locations}
     room = optional_text(room, "room") or None
     groups, seen = {}, set()
     for row in rows:
-        if row["company"] != company or row["building"] not in allowed:
+        if row["company"] != company or row["physical_location"] not in allowed:
             raise ValueError("Aircon worklist outside admitted scope")
         text(row["department"], "department")
         if row["schedule_key"] != schedule_key(row["equipment"]) or row["equipment"] in seen:
@@ -89,7 +108,7 @@ def due_groups(rows, *, company, through, buildings, room=None):
             continue
         if room is not None and row.get("room") != room:
             continue
-        groups.setdefault(row["building"], []).append(dict(row))
-    return [(building, sorted(group, key=lambda r: (
+        groups.setdefault(row["physical_location"], []).append(dict(row))
+    return [(physical_location, sorted(group, key=lambda r: (
         r.get("room") or "", day(r["next_due"]), r["equipment"])))
-        for building, group in sorted(groups.items())]
+        for physical_location, group in sorted(groups.items())]
