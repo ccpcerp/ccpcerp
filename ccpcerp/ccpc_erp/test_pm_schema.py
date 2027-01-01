@@ -66,3 +66,17 @@ class TestPMSchema(unittest.TestCase):
             self.assertEqual(ast.unparse(methods["on_trash"].body[0]), "forbid_delete(frappe)")
             if slug == "ccpc_pm_occurrence":
                 self.assertIn("not self.is_new()", ast.unparse(methods["validate"]))
+
+
+    def test_equipment_history_layout(self):
+        doc = json.loads((ROOT / "equipment_registry" / "equipment_registry.json").read_text())
+        fields = {f["fieldname"]: f for f in doc["fields"]}
+        self.assertEqual(doc["field_order"][-4:], [
+            "job_order_history_section", "job_order_history_view",
+            "lubrication_history_section", "lubrication_history_view"])
+        for field in ("job_order_history_view", "lubrication_history_view"):
+            self.assertEqual(fields[field]["fieldtype"], "HTML")
+        self.assertEqual(fields["lubrication_history_section"]["collapsible"], 1)
+        # Existing permissions and master fields are not extended by the history views.
+        self.assertEqual({p["role"] for p in doc["permissions"]},
+                         {"System Manager", "Maintenance Supervisor", "Stockroom Personnel"})
