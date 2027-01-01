@@ -1,6 +1,6 @@
 """Synthetic multi-component assignment tests."""
 import unittest
-from ccpcerp.ccpc_erp.operational_assignment_state import validate_assignment
+from ccpcerp.ccpc_erp.operational_assignment_state import validate_assignment, movement_selection
 
 NOW = "2027-01-20 12:00:00"
 
@@ -53,3 +53,21 @@ class TestOperationalAssignment(unittest.TestCase):
                           row(removed_on="2027-02-01 00:00:00")):
             with self.assertRaises(ValueError):
                 check(candidate,[])
+
+
+    def test_movement_swap_selection_and_sort(self):
+        install = [dict(equipment="BELT-2", operational_asset="MOTOR-1", component_position="Drive motor"),
+                   dict(equipment="BELT-1", operational_asset="MOTOR-2", component_position="Drive motor")]
+        closed, selected, reason = movement_selection(["A-2","A-1"], install, "Swap motors")
+        self.assertEqual(closed, ["A-1","A-2"])
+        self.assertEqual([r["equipment"] for r in selected], ["BELT-1","BELT-2"])
+        self.assertEqual(reason, "Swap motors")
+
+    def test_movement_refuses_duplicate_or_unapproved_fields(self):
+        row1 = dict(equipment="BELT-1", operational_asset="MOTOR-1", component_position="Drive motor")
+        for close, install in (([],[]),(["A-1","A-1"],[]),([], [row1,row1]),
+                ([],[row1,dict(row1,operational_asset="MOTOR-2",component_position="DRIVE MOTOR")]),
+                ([],[dict(row1,company="Other")]),([], [dict(row1,installed_on=NOW)]),
+                (["A-"+str(i) for i in range(51)], [])):
+            with self.assertRaises(ValueError):
+                movement_selection(close, install, "Test movement")
