@@ -1,4 +1,4 @@
-"""Pure synthetic Asset assignment and cleaning identity tests."""
+"""Pure synthetic Operational Asset assignment and cleaning identity tests."""
 from datetime import date
 import unittest
 
@@ -6,16 +6,16 @@ from ccpcerp.ccpc_erp import aircon_asset_state as ac
 from ccpcerp.ccpc_erp.aircon_state import schedule_key as old_key
 
 
-def schedule(asset="UNIT-001", **kw):
-    values=dict(asset=asset,company="Synthetic Plant",first_due="2027-01-10",
+def schedule(operational_asset="UNIT-001", **kw):
+    values=dict(operational_asset=operational_asset,company="Synthetic Plant",first_due="2027-01-10",
                 earliest_completion="2027-01-01",interval_count=3,
                 interval_unit="Months",recurrence_mode="Completion Based")
     values.update(kw)
     return ac.initial_state(**values)
 
 
-def assignment(asset="UNIT-001",equipment="AC-001",name="ASSIGN-001",**kw):
-    return dict(dict(asset=asset,equipment=equipment,name=name,company="Synthetic Plant",
+def assignment(operational_asset="UNIT-001",equipment="AC-001",name="ASSIGN-001",**kw):
+    return dict(dict(operational_asset=operational_asset,equipment=equipment,name=name,company="Synthetic Plant",
                      installed_on="2026-12-01 09:00:00",removed_on=None),**kw)
 
 
@@ -55,7 +55,7 @@ class TestAssetAircon(unittest.TestCase):
     def test_replacement_has_own_due_date(self):
         old=schedule()
         replacement=schedule("UNIT-002",first_due="2027-02-10")
-        row=ac.worklist_row(replacement,assignment(asset="UNIT-002",name="ASSIGN-002"),position(),
+        row=ac.worklist_row(replacement,assignment(operational_asset="UNIT-002",name="ASSIGN-002"),position(),
                            as_of="2027-01-12 12:00:00")
         self.assertNotEqual(old["schedule_key"],row["schedule_key"])
         self.assertEqual(row["next_due"],date(2027,2,10))
@@ -69,7 +69,7 @@ class TestAssetAircon(unittest.TestCase):
 
     def test_wrong_unit_cross_company_or_closed_assignment(self):
         s=schedule()
-        for a,p in ((assignment(asset="UNIT-002"),position()),
+        for a,p in ((assignment(operational_asset="UNIT-002"),position()),
                     (assignment(company="Other Plant"),position()),
                     (assignment(),position(company="Other Plant")),
                     (assignment(removed_on="2027-01-10 10:00:00"),position()),
