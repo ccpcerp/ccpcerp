@@ -1,0 +1,73 @@
+"""Aircon scheduling and building grouping using synthetic units only."""
+from datetime import date
+import unittest
+from ccpcerp.ccpc_erp import aircon_state as ac
+
+
+def unit(equipment="AC-01", **changes):
+    values=dict(equipment=equipment, company="Synthetic Plant", building="Staff House",
+                room="Room 1", first_due="2027-01-10", earliest_completion="2027-01-01",
+                interval_count=3, interval_unit="Months", recurrence_mode="Completion Based")
+    values.update(changes)
+    return ac.initial_state(**values)
+
+
+class TestAirconState(unittest.TestCase):
+    def test_staff_house_no_department(self):
+        s=unit()
+        self.assertIsNone(s["department"])
+        self.assertEqual(s["building"],"Staff House")
+
+    def test_building_and_company_required(self):
+        for changes in ({"building":""},{"company":""},{"interval_count":0}):
+            with self.assertRaises(ValueError):
+                unit(**changes)
+
+    def test_independent_frequencies(self):
+        for months, expected in ((1,date(2027,2,12)),(3,date(2027,4,12)),(6,date(2027,7,12))):
+            s=unit(interval_count=months)
+            evidence, updates=ac.transition(s,expected_sequence=1,expected_revision=1,
+                expected_due="2027-01-10",completed_on="2027-01-12",today="2027-01-12")
+            self.assertEqual(updates["next_due"],expected)
+            self.assertEqual(evidence["completed_on"],date(2027,1,12))
+            self.assertEqual(s["next_due"],date(2027,1,10))
+
+    def test_fixed_calendar(self):
+        s=unit(recurrence_mode="Fixed Anchor")
+        _, u=ac.transition(s,expected_sequence=1,expected_revision=1,
+            expected_due="2027-01-10",completed_on="2027-01-12",today="2027-01-12")
+        self.assertEqual(u["next_due"],date(2027,4,10))
+
+    def test_stale_completion_rejected(self):
+        s=unit()
+        _,u=ac.transition(s,expected_sequence=1,expected_revision=1,
+            expected_due="2027-01-10",completed_on="2027-01-12",today="2027-01-12")
+        with self.assertRaises(ValueError):
+            ac.transition(dict(s,**u),expected_sequence=1,expected_revision=1,
+                expected_due="2027-01-10",completed_on="2027-01-12",today="2027-01-12")
+
+    def test_groups_without_department(self):
+        rows=[unit("AC-01"),unit("AC-02",building="Admin",room="Office"),
+              unit("AC-03",room="Room 2",first_due="2027-02-01"),
+              dict(unit("AC-04"),status="Inactive")]
+        result=ac.due_groups(rows,company="Synthetic Plant",through="2027-01-15",
+                             buildings=["Admin","Staff House"])
+        self.assertEqual([(b,[r["equipment"] for r in group]) for b,group in result],
+                         [("Admin",["AC-02"]),("Staff House",["AC-01"])])
+        self.assertEqual(len(ac.due_groups(rows,company="Synthetic Plant",through="2027-01-15",
+                        buildings=["Admin","Staff House"],room="Room 1")),1)
+
+    def test_reject_cross_company_building_and_duplicate(self):
+        s=unit()
+        for rows, buildings in (([s],["Admin"]),([s, s],["Staff House"]),
+                                ([unit(company="Other Plant")],["Staff House"])):
+            with self.assertRaises(ValueError):
+                ac.due_groups(rows,company="Synthetic Plant",through="2027-01-15",buildings=buildings)
+
+    def test_completion_leaves_other_due_units(self):
+        s=unit()
+        _,u=ac.transition(s,expected_sequence=1,expected_revision=1,
+            expected_due="2027-01-10",completed_on="2027-01-12",today="2027-01-12")
+        result=ac.due_groups([dict(s,**u),unit("AC-02")],company="Synthetic Plant",
+                             through="2027-01-15",buildings=["Staff House"])
+        self.assertEqual([r["equipment"] for r in result[0][1]],["AC-02"])
