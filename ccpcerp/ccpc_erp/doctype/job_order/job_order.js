@@ -17,6 +17,14 @@ frappe.ui.form.on("Job Order", {
 		frm.set_query("equipment", () => ({
 			filters: { company: frm.doc.company, status: "Active" },
 		}));
+		frm.set_query("affected_component_assignment", () => ({
+			filters: {
+				equipment: frm.doc.equipment || "",
+				company: frm.doc.company || "",
+				operational_asset: ["is", "set"],
+				removed_on: ["is", "not set"],
+			},
+		}));
 		frm.set_query("department", () => ({
 			filters: { company: frm.doc.company, disabled: 0, is_group: 0 },
 		}));
@@ -32,6 +40,9 @@ frappe.ui.form.on("Job Order", {
 				"equipment",
 				"equipment_asset_assignment",
 				"asset",
+				"affected_component_assignment",
+				"operational_asset",
+				"component_position",
 				"equipment_description",
 				"asset_location",
 				"department",
