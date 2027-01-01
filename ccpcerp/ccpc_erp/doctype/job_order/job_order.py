@@ -139,7 +139,8 @@ class JobOrder(Document):
 			frappe.throw(_("Job Order Asset snapshot must match Work Request exactly."))
 		if self.is_new():
 			try:
-				if component.historical_snapshot(self) != component.historical_snapshot(work_request):
+				if (component.historical_snapshot(self) != component.historical_snapshot(work_request)
+						or (self.get("affected_component_assignment") and self.department != work_request.department)):
 					raise ValueError("Job Order component snapshot must match Work Request exactly")
 			except ValueError as exc:
 				frappe.throw(str(exc), frappe.ValidationError)
