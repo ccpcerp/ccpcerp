@@ -8,7 +8,9 @@ from frappe.utils import get_datetime, now_datetime
 
 
 INELIGIBLE_ASSET_STATUSES = frozenset({"Sold", "Scrapped", "Capitalized"})
-IMMUTABLE_FIELDS = ("equipment", "asset", "company", "installed_on")
+IMMUTABLE_FIELDS = ("equipment", "asset", "company", "installed_on",
+                    "operational_asset", "component_position", "component_position_key")
+OPERATIONAL_TOKEN = object()
 ER_CHECKREAD = 1020
 
 
@@ -26,6 +28,11 @@ class EquipmentAssetAssignment(Document):
 			self.company = frappe.db.get_value("Equipment Registry", self.equipment, "company")
 
 	def validate(self):
+		if self.get("operational_asset"):
+			self.validate_operational_assignment()
+			return
+		if not self.asset or self.get("component_position") or self.get("component_position_key"):
+			frappe.throw(_("A legacy assignment requires a financial Asset and no component position."))
 		self.validate_dates()
 		self.validate_immutability()
 		if self.is_new():
@@ -33,6 +40,29 @@ class EquipmentAssetAssignment(Document):
 			self.validate_equipment()
 			self.validate_asset()
 		self.validate_overlap(for_update=self.is_new())
+
+
+	def validate_operational_assignment(self):
+		"""Private service must admit and lock all affected resources first."""
+		from ccpcerp.ccpc_erp.operational_assignment_state import component_key
+		if self.flags.get("_ccpc_operational_assignment_token") is not OPERATIONAL_TOKEN:
+			frappe.throw(_("Operational assignments require the authorized service."), frappe.PermissionError)
+		self.validate_dates()
+		if self.removed_on and get_datetime(self.removed_on) > now_datetime():
+			frappe.throw(_("Removed On cannot be in the future for operational assignments."))
+		try:
+			if self.component_position_key != component_key(self.component_position):
+				raise ValueError("Component position key mismatch")
+		except ValueError as exc:
+			frappe.throw(str(exc), frappe.ValidationError)
+		self.validate_immutability()
+		if not self.is_new():
+			before = self.get_doc_before_save()
+			if not before or before.removed_on or not self.removed_on:
+				frappe.throw(_("Operational assignments may only be closed once."))
+			if self.remarks != before.remarks:
+				frappe.throw(_("Original operational assignment remarks are immutable."))
+
 
 	def lock_assignment_resources(self):
 		"""Serialize assignment creation for the referenced Equipment and Asset."""
@@ -118,6 +148,8 @@ class EquipmentAssetAssignment(Document):
 					))
 
 	def on_trash(self):
+		if self.get("operational_asset"):
+			frappe.throw(_("Operational assignment history cannot be deleted."), frappe.PermissionError)
 		if self.removed_on:
 			frappe.throw(_("A closed historical assignment cannot be deleted."))
 		for doctype in ("Work Request", "Job Order"):
