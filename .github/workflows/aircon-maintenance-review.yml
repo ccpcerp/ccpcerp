@@ -1,0 +1,23 @@
+name: Aircon maintenance calendar review
+on:
+  push:
+    branches:
+      - feature/aircon-maintenance-2027-01-01
+    paths:
+      - ccpcerp/ccpc_erp/aircon_state.py
+      - ccpcerp/ccpc_erp/test_aircon_state.py
+      - ccpcerp/ccpc_erp/pm_recurrence.py
+      - ccpcerp/ccpc_erp/pm_state.py
+      - .github/workflows/aircon-maintenance-review.yml
+permissions:
+  contents: read
+jobs:
+  calendar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Aircon calendar and location rules
+        run: python3 -B -m unittest -v ccpcerp.ccpc_erp.test_aircon_state
