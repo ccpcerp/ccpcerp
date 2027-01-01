@@ -7,7 +7,11 @@ SNAPSHOT_FIELDS = ("equipment_asset_assignment", "asset")
 
 
 def get_current_equipment_asset(equipment, at_time=None):
-	"""Return the assignment and Asset occupying Equipment at a point in time."""
+	"""Return only a legacy singleton Asset assignment.
+
+	Operational components require a separately selected, immutable snapshot;
+	never infer the affected component from installation order.
+	"""
 	if not equipment:
 		return (None, None)
 
@@ -15,10 +19,12 @@ def get_current_equipment_asset(equipment, at_time=None):
 	assignments = frappe.get_all(
 		"Equipment Asset Assignment",
 		filters={"equipment": equipment, "installed_on": ["<=", at_time]},
-		fields=["name", "asset", "removed_on"],
+		fields=["name", "asset", "removed_on", "operational_asset"],
 		order_by="installed_on desc",
 	)
 	for assignment in assignments:
+		if assignment.get("operational_asset"):
+			continue
 		if not assignment.removed_on or get_datetime(assignment.removed_on) > at_time:
 			return (assignment.name, assignment.asset)
 	return (None, None)
