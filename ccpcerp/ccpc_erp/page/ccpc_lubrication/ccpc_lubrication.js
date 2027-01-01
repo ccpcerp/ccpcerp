@@ -83,7 +83,7 @@ if (typeof frappe !== "undefined") {
         const setBusy = flag => {
             busy=flag;
             inputs.add(refreshScopes).add(load).add(setup).prop("disabled",flag);
-            result.find("input,button").prop("disabled",flag);
+            result.find("input,button").prop("disabled",flag || !canSave);
             print.prop("disabled",flag || !report);
         };
         const invalidate = () => { epoch++; report=null; entries.clear(); result.empty(); print.prop("disabled",true); };
