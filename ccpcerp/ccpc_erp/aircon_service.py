@@ -160,23 +160,9 @@ def create_schedule(*, company, physical_location, equipment, first_due,
     return _atomic(work)
 
 
-def validate_selection(rows):
-    if type(rows) is not list or not 1 <= len(rows) <= state.MAX_BATCH:
-        raise ValueError("Select 1 to 200 completed aircon units")
-    required = {"schedule", "sequence", "revision", "due", "completed_on"}
-    for row in rows:
-        if type(row) is not dict or not required <= row.keys() or row.keys()-required-{"remarks"}:
-            raise ValueError("Invalid aircon completion row")
-    selected = state.validate_selection(rows)
-    if any(not r["schedule"].startswith("AC-S-") or len(r["schedule"]) != 69
-           or any(c not in "0123456789abcdef" for c in r["schedule"][5:]) for r in selected):
-        raise ValueError("Invalid aircon schedule identity")
-    return selected
-
-
 def complete_selected(*, company, physical_location, rows, paper_reference=None):
     """Only completed selected units; one transaction across departments."""
-    selection = validate_selection(rows)
+    selection = ac.validate_selection(rows)
     paper = state.optional_text(paper_reference, "paper reference")
     def work():
         actor = _authority(PERFORMER, company, physical_location)
