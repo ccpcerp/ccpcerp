@@ -75,3 +75,25 @@ def validate_assignment(candidate, existing, *, equipment, unit, as_of):
         if name == row["equipment"] and (other_slot is None or slot == other_slot):
             raise ValueError("Component position is already occupied or legacy mapping is required")
     return dict(candidate, component_position_key=slot)
+
+
+MAX_MOVEMENT_OPERATIONS = 50
+
+
+def movement_selection(close, install, reason):
+    """Explicit, bounded and deterministic movement input, without authority overrides."""
+    if type(close) is not list or type(install) is not list or not 1 <= len(close)+len(install) <= MAX_MOVEMENT_OPERATIONS:
+        raise ValueError("Select 1 to 50 assignment operations")
+    closed = [text(n, "assignment") for n in close]
+    if len(set(closed)) != len(closed):
+        raise ValueError("Duplicate assignment closure")
+    prepared = []
+    for row in install:
+        if type(row) is not dict or set(row) != {"equipment", "operational_asset", "component_position"}:
+            raise ValueError("Invalid installation fields")
+        prepared.append({k:text(v,k) for k,v in row.items()})
+    if len({r["operational_asset"] for r in prepared}) != len(prepared):
+        raise ValueError("Duplicate physical asset selection")
+    if len({(r["equipment"],component_key(r["component_position"])) for r in prepared}) != len(prepared):
+        raise ValueError("Duplicate component position selection")
+    return sorted(closed), sorted(prepared, key=lambda r:(r["equipment"],r["operational_asset"])), text(reason,"movement reason",2000)
