@@ -84,7 +84,7 @@ if (typeof frappe !== "undefined") {
             const count=$("<span class='mr-2'></span>").appendTo(controls);
             const table=$("<table class='table table-bordered table-sm'></table>").appendTo($("<div class='table-responsive'></div>").appendTo(result));
             const head=$("<tr></tr>").appendTo($("<thead></thead>").appendTo(table));
-            ["Select","Equipment","Description","Point","Lubricant","Due","Actual completion date","Remarks (optional)"].forEach(x=>$("<th></th>").text(__(x)).appendTo(head));
+            ["Select","Equipment","Description","Point","Lubricant","Required quantity","Due","Actual completion date","Remarks (optional)"].forEach(x=>$("<th></th>").text(__(x)).appendTo(head));
             const tbody=$("<tbody></tbody>").appendTo(table);
             const rowInputs=new Map();
             const updateCount=()=>count.text(Array.from(entries.values()).filter(e=>e.selected).length+" "+__("selected"));
@@ -95,6 +95,7 @@ if (typeof frappe !== "undefined") {
                 const check=$("<input type='checkbox'>").attr("aria-label",__("Select")+": "+row.equipment_number+" "+row.maintenance_point).appendTo($("<td></td>").appendTo(tr));
                 [row.equipment_number,row.equipment_description,row.maintenance_point,
                     [row.lubricant,row.lubricant_specification].filter(Boolean).join(" / "),
+                    row.planned_quantity==null||!row.quantity_uom?__("Not configured — confirm before servicing"):row.planned_quantity+" "+row.quantity_uom,
                     row.due+(row.overdue?" ("+__("Overdue")+")":"")].forEach(x=>$("<td></td>").text(x||"").appendTo(tr));
                 const date=$("<input type='date' class='form-control'>").attr("max",report.as_of).attr("aria-label",__("Actual completion date")+": "+row.equipment_number+" "+row.maintenance_point).appendTo($("<td></td>").appendTo(tr));
                 const remarks=$("<input type=\'text\' class=\'form-control\' maxlength=\'2000\'>").attr("aria-label",__("Remarks")+": "+row.equipment_number+" "+row.maintenance_point).appendTo($("<td></td>").appendTo(tr));
