@@ -37,6 +37,14 @@ frappe.ui.form.on("Work Request", {
 		frm.set_query("equipment", () => ({
 			filters: { company: frm.doc.company, status: "Active" },
 		}));
+		frm.set_query("affected_component_assignment", () => ({
+			filters: {
+				equipment: frm.doc.request_type === "Equipment" ? frm.doc.equipment || "" : "",
+				company: frm.doc.company || "",
+				operational_asset: ["is", "set"],
+				removed_on: ["is", "not set"],
+			},
+		}));
 		frm.set_query("department", () => ({
 			filters: { company: frm.doc.company, disabled: 0, is_group: 0 },
 		}));
@@ -75,11 +83,13 @@ function toggle_fields(frm) {
     if (frm.doc.request_type === "Equipment") {
 
         frm.set_df_property("equipment", "hidden", 0);
+        frm.set_df_property("affected_component_assignment", "hidden", 0);
         frm.set_df_property("asset_location", "hidden", 1);
 
     } else {
 
         frm.set_df_property("equipment", "hidden", 1);
+        frm.set_df_property("affected_component_assignment", "hidden", 1);
         frm.set_df_property("asset_location", "hidden", 0);
 
     }
