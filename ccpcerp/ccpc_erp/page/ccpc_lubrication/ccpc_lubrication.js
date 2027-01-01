@@ -2,6 +2,38 @@
 const PM_API = "ccpcerp.ccpc_erp.pm_api.";
 const PM_CATEGORIES = ["Greasing", "Change Oil", "Motor Greasing"];
 
+function ccpcPMGroups(rows) {
+    const groups=new Map(), seen=new Set();
+    for(const row of rows){
+        if(!row.equipment_number||!row.schedule||seen.has(row.schedule))
+            throw Error("Invalid or duplicate worklist activity.");
+        seen.add(row.schedule);
+        if(!groups.has(row.equipment_number))groups.set(row.equipment_number,[]);
+        const group=groups.get(row.equipment_number);
+        if(group.length&&(group[0].equipment_description!==row.equipment_description||
+            group[0].category!==row.category||group[0].section!==row.section))
+            throw Error("Inconsistent equipment group.");
+        group.push(row);
+    }
+    return [...groups.values()];
+}
+
+function ccpcPMSetGroup(group,entries,selected,date) {
+    for(const row of group){
+        if(!entries.has(row.schedule))throw Error("Unknown worklist activity.");
+    }
+    for(const row of group){
+        const entry=entries.get(row.schedule);
+        entry.selected=selected;
+        if(selected&&date)entry.date=date;
+    }
+}
+
+function ccpcPMGroupState(group,entries) {
+    const selected=group.filter(r=>entries.get(r.schedule)?.selected).length;
+    return {selected,all:selected===group.length,partial:selected>0&&selected<group.length};
+}
+
 function ccpcPMSelected(rows, entries, today) {
     const result = [];
     for (const row of rows) {
@@ -84,34 +116,69 @@ if (typeof frappe !== "undefined") {
             const common=$("<input type='date' class='form-control mr-2' style='width:auto'>").attr("aria-label",__("Common actual completion date")).attr("max",report.as_of).appendTo(controls);
             const apply=$("<button type='button' class='btn btn-default mr-2'></button>").text(__("Apply date to selected")).appendTo(controls);
             const count=$("<span class='mr-2'></span>").appendTo(controls);
-            const table=$("<table class='table table-bordered table-sm'></table>").appendTo($("<div class='table-responsive'></div>").appendTo(result));
-            const head=$("<tr></tr>").appendTo($("<thead></thead>").appendTo(table));
-            ["Select","Equipment","Description","Point","Lubricant","Required quantity","Due","Actual completion date","Remarks (optional)"].forEach(x=>$("<th></th>").text(__(x)).appendTo(head));
-            const tbody=$("<tbody></tbody>").appendTo(table);
+            const groups=ccpcPMGroups(report.rows);
             const rowInputs=new Map();
-            const updateCount=()=>count.text(Array.from(entries.values()).filter(e=>e.selected).length+" "+__("selected"));
-            for(const row of report.rows) {
-                const entry={selected:false,date:""};
-                entries.set(row.schedule,entry);
-                const tr=$("<tr></tr>").appendTo(tbody);
-                const check=$("<input type='checkbox'>").attr("aria-label",__("Select")+": "+row.equipment_number+" "+row.maintenance_point).appendTo($("<td></td>").appendTo(tr));
-                [row.equipment_number,row.equipment_description,row.maintenance_point,
-                    [row.lubricant,row.lubricant_specification].filter(Boolean).join(" / "),
-                    row.planned_quantity==null||!row.quantity_uom?__("Not configured — confirm before servicing"):row.planned_quantity+" "+row.quantity_uom,
-                    row.due+(row.overdue?" ("+__("Overdue")+")":"")].forEach(x=>$("<td></td>").text(x||"").appendTo(tr));
-                const date=$("<input type='date' class='form-control'>").attr("max",report.as_of).attr("aria-label",__("Actual completion date")+": "+row.equipment_number+" "+row.maintenance_point).appendTo($("<td></td>").appendTo(tr));
-                const remarks=$("<input type=\'text\' class=\'form-control\' maxlength=\'2000\'>").attr("aria-label",__("Remarks")+": "+row.equipment_number+" "+row.maintenance_point).appendTo($("<td></td>").appendTo(tr));
-                remarks.on("input",()=>{entry.remarks=remarks.val();});
-                rowInputs.set(row.schedule,date);
-                check.on("change",()=>{entry.selected=check.prop("checked");updateCount();});
-                date.on("input change",()=>{entry.date=date.val();});
+            const updateCount=()=>count.text(Array.from(entries.values()).filter(e=>e.selected).length+" "+__("selected activities"));
+            $("<p class='text-muted'></p>").text(groups.length+" "+__("equipment due. Select all only when every listed task is finished.")).appendTo(result);
+            for(const group of groups){
+                const first=group[0];
+                const panel=$("<div class='border rounded p-2 mb-2'></div>").appendTo(result);
+                const header=$("<div class='d-flex flex-wrap align-items-center'></div>").appendTo(panel);
+                const all=$("<input type='checkbox' class='mr-2'>").attr("aria-label",__("Select all due activities for")+" "+first.equipment_number).appendTo(header);
+                $("<strong class='mr-2'></strong>").text(first.equipment_number+" — "+first.equipment_description).appendTo(header);
+                $("<span class='text-muted mr-2'></span>").text(group.length+" "+__("due activities")).appendTo(header);
+                const groupDate=$("<input type='date' class='form-control mr-2' style='width:auto'>").attr("max",report.as_of).attr("aria-label",__("Equipment actual completion date")+" "+first.equipment_number).appendTo(header);
+                const setDate=$("<button type='button' class='btn btn-default btn-sm'></button>").text(__("Apply to selected")).appendTo(header);
+                const details=$("<details class='mt-2'></details>").appendTo(panel).prop("open",group.length===1);
+                $("<summary></summary>").text(__("View due tasks / partial completion")).appendTo(details);
+                const table=$("<table class='table table-bordered table-sm mt-2'></table>").appendTo($("<div class='table-responsive'></div>").appendTo(details));
+                const head=$("<tr></tr>").appendTo($("<thead></thead>").appendTo(table));
+                ["Select","Point / group","Lubricant","Required quantity","Due","Actual completion date","Remarks (optional)"].forEach(x=>$("<th></th>").text(__(x)).appendTo(head));
+                const tbody=$("<tbody></tbody>").appendTo(table);
+                const sync=()=>{
+                    const state=ccpcPMGroupState(group,entries);
+                    all.prop("checked",state.all).prop("indeterminate",state.partial);
+                    updateCount();
+                };
+                for(const row of group){
+                    const entry={selected:false,date:""};
+                    entries.set(row.schedule,entry);
+                    const tr=$("<tr></tr>").appendTo(tbody);
+                    const check=$("<input type='checkbox'>").attr("aria-label",__("Select")+": "+row.maintenance_point).appendTo($("<td></td>").appendTo(tr));
+                    [row.maintenance_point,
+                        [row.lubricant,row.lubricant_specification].filter(Boolean).join(" / "),
+                        row.planned_quantity==null||!row.quantity_uom?__("Not configured — confirm before servicing"):row.planned_quantity+" "+row.quantity_uom,
+                        row.due+(row.overdue?" ("+__("Overdue")+")":"")].forEach(x=>$("<td></td>").text(x||"").appendTo(tr));
+                    const date=$("<input type='date' class='form-control'>").attr("max",report.as_of).attr("aria-label",__("Actual completion date")+": "+row.maintenance_point).appendTo($("<td></td>").appendTo(tr));
+                    const remarks=$("<input type='text' class='form-control' maxlength='2000'>").attr("aria-label",__("Remarks")+": "+row.maintenance_point).appendTo($("<td></td>").appendTo(tr));
+                    remarks.on("input",()=>{entry.remarks=remarks.val();});
+                    rowInputs.set(row.schedule,{date,check});
+                    check.on("change",()=>{entry.selected=check.prop("checked");sync();});
+                    date.on("input change",()=>{entry.date=date.val();});
+                }
+                all.on("change",()=>{
+                    ccpcPMSetGroup(group,entries,all.prop("checked"),groupDate.val());
+                    for(const row of group){
+                        const e=entries.get(row.schedule), ui=rowInputs.get(row.schedule);
+                        ui.check.prop("checked",e.selected);ui.date.val(e.date);
+                    }
+                    sync();
+                });
+                setDate.on("click",()=>{
+                    if(!groupDate.val())return;
+                    for(const row of group){
+                        const e=entries.get(row.schedule);
+                        if(e.selected){e.date=groupDate.val();rowInputs.get(row.schedule).date.val(e.date);}
+                    }
+                });
+                sync();
             }
             updateCount();
             apply.on("click",()=>{
                 if(!common.val())return;
-                for(const [key,e] of entries) if(e.selected){e.date=common.val();rowInputs.get(key).val(e.date);}
+                for(const [key,e] of entries) if(e.selected){e.date=common.val();rowInputs.get(key).date.val(e.date);}
             });
-            if (!canSave) {controls.hide();tbody.find("input").prop("disabled",true);return;}
+            if (!canSave) {controls.hide();result.find("input,button").prop("disabled",true);return;}
             const save=$("<button type='button' class='btn btn-primary'></button>").text(__("Save selected completions")).appendTo(result);
             save.on("click",async()=>{
                 if(busy||!report)return;
@@ -167,12 +234,12 @@ if (typeof frappe !== "undefined") {
                     {fieldtype:"Link",fieldname:"equipment",label:__("Equipment"),options:"Equipment Registry",reqd:1,
                         get_query:()=>({filters:{company:current.company,department:current.department,status:"Active"}})},
                     {fieldtype:"Select",fieldname:"category",label:__("Activity"),options:PM_CATEGORIES.join("\n"),default:current.category,reqd:1},
-                    {fieldtype:"Data",fieldname:"maintenance_point",label:__("Lubrication point"),reqd:1},
+                    {fieldtype:"Data",fieldname:"maintenance_point",label:__("Lubrication point / servicing group"),reqd:1},
                     {fieldtype:"Small Text",fieldname:"task_description",label:__("Task description"),reqd:1},
                     {fieldtype:"Small Text",fieldname:"instruction_reference",label:__("Approved instruction / quantity record reference"),reqd:1},
                     {fieldtype:"Link",fieldname:"lubricant",label:__("Lubricant Item (optional)"),options:"Item",get_query:()=>({filters:{disabled:0}})},
                     {fieldtype:"Data",fieldname:"lubricant_specification",label:__("Approved lubricant specification")},
-                    {fieldtype:"Float",fieldname:"planned_quantity",label:__("Required quantity per activity"),precision:3,reqd:1},
+                    {fieldtype:"Float",fieldname:"planned_quantity",label:__("Approved total quantity per activity / group"),precision:3,reqd:1},
                     {fieldtype:"Link",fieldname:"quantity_uom",label:__("Quantity unit"),options:"UOM",reqd:1},
                     {fieldtype:"Select",fieldname:"recurrence_mode",label:__("Recurrence"),options:"\nFixed Anchor\nCompletion Based",reqd:1},
                     {fieldtype:"Int",fieldname:"interval_count",label:__("Interval"),reqd:1},
@@ -227,4 +294,4 @@ if (typeof frappe !== "undefined") {
         refresh();
     };
 }
-if(typeof module!=="undefined"&&module.exports)module.exports={ccpcPMSelected};
+if(typeof module!=="undefined"&&module.exports)module.exports={ccpcPMSelected,ccpcPMGroups,ccpcPMSetGroup,ccpcPMGroupState};
