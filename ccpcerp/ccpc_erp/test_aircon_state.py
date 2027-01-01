@@ -93,3 +93,20 @@ class TestAirconState(unittest.TestCase):
         with self.assertRaises(ValueError):
             ac.due_groups(rows, company="Synthetic Plant", through="2027-01-15",
                           locations=["Staff House"])
+
+
+    def test_selection_exact_aircon_id_and_actual_date(self):
+        row = dict(schedule=ac.schedule_key("AC-01"), sequence=1, revision=1,
+                   due="2027-01-10", completed_on="2027-01-12")
+        self.assertEqual(ac.validate_selection([row])[0]["completed_on"], date(2027,1,12))
+        for rows in ([], [row,row], [dict(row,schedule="PM-S-"+"a"*64)],
+                     [dict(row,recorded_by="other")], [dict(row,physical_location="other")],
+                     [dict(row,quantity=10)], [dict(row,completed_on="")]):
+            with self.assertRaises(ValueError):
+                ac.validate_selection(rows)
+
+    def test_no_future_completion(self):
+        s = unit()
+        with self.assertRaises(ValueError):
+            ac.transition(s,expected_sequence=1,expected_revision=1,expected_due="2027-01-10",
+                          completed_on="2027-01-13",today="2027-01-12")
