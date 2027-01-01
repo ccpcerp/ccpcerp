@@ -64,6 +64,7 @@ class TestPMSchema(unittest.TestCase):
             for hook in ("before_insert", "validate"):
                 self.assertEqual(ast.unparse(methods[hook].body[0]), "require_service(self, frappe)")
             self.assertEqual(ast.unparse(methods["on_trash"].body[0]), "forbid_delete(frappe)")
+            self.assertIn("frappe.PermissionError", ast.unparse(methods["before_rename"]))
             if slug == "ccpc_pm_occurrence":
                 self.assertIn("not self.is_new()", ast.unparse(methods["validate"]))
 
@@ -80,3 +81,16 @@ class TestPMSchema(unittest.TestCase):
         # Existing permissions and master fields are not extended by the history views.
         self.assertEqual({p["role"] for p in doc["permissions"]},
                          {"System Manager", "Maintenance Supervisor", "Stockroom Personnel"})
+
+
+    def test_equipment_pm_identity_guards(self):
+        tree = ast.parse((ROOT / "equipment_registry" / "equipment_registry.py").read_text())
+        controller = next(n for n in tree.body if isinstance(n, ast.ClassDef))
+        methods = {n.name: n for n in controller.body if isinstance(n, ast.FunctionDef)}
+        for hook in ("validate", "before_rename", "on_trash"):
+            self.assertIn("has_protected_pm_records", ast.unparse(methods[hook]))
+        guard = next(n for n in tree.body if isinstance(n, ast.FunctionDef)
+                     and n.name == "has_protected_pm_records")
+        source = ast.unparse(guard)
+        for value in ("FOR UPDATE", "cached=False", "CCPC PM Schedule", "CCPC PM Occurrence"):
+            self.assertIn(value, source)
