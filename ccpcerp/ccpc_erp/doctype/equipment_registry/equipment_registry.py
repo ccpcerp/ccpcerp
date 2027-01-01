@@ -110,9 +110,20 @@ def has_protected_aircon_records(equipment):
 	)
 	if len(rows) != 1 or rows[0][0] != equipment:
 		frappe.throw(_("Equipment identity changed; reload before proceeding."))
-	return any(frappe.db.sql(
-		"SELECT name FROM `tab" + dt + "` WHERE equipment=%s LIMIT 1 FOR UPDATE", (equipment,)
-	) for dt in doctypes)
+	# Old held prototypes may retain an unused physical equipment column.
+	if frappe.db.has_column("CCPC Aircon Schedule", "equipment") and frappe.db.sql(
+		"SELECT name FROM `tabCCPC Aircon Schedule` WHERE equipment=%s LIMIT 1 FOR UPDATE", (equipment,)
+	):
+		return True
+	if frappe.db.sql("SELECT name FROM `tabCCPC Aircon Occurrence` WHERE equipment=%s LIMIT 1 FOR UPDATE", (equipment,)):
+		return True
+	if not frappe.db.has_column("CCPC Aircon Schedule", "operational_asset"):
+		return False
+	return bool(frappe.db.sql(
+		"SELECT s.name FROM `tabCCPC Aircon Schedule` s "
+		"INNER JOIN `tabEquipment Asset Assignment` a ON a.operational_asset=s.operational_asset "
+		"WHERE a.equipment=%s AND a.removed_on IS NULL LIMIT 1 FOR UPDATE", (equipment,)
+	))
 
 
 def validate_equipment_section(section, department, company):

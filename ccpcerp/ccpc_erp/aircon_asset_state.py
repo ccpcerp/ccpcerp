@@ -107,3 +107,20 @@ def complete(schedule, assignment, position, *, expected_assignment, expected_eq
                    recurrence_anchor=state.day(schedule["recurrence_anchor"]) if fixed else next_due,
                    recurrence_cycle=state.integer(cycle+1,"next cycle") if fixed else 0)
     return evidence, updates
+
+def validate_selection(rows):
+    """Require exact installation evidence on each explicitly completed unit."""
+    from ccpcerp.ccpc_erp.aircon_state import validate_selection as base_selection
+    if type(rows) is not list or not 1 <= len(rows) <= state.MAX_BATCH:
+        raise ValueError("Select 1 to 200 completed aircon units")
+    refs, payload = {}, []
+    for row in rows:
+        if type(row) is not dict or not {"assignment", "equipment"} <= row.keys():
+            raise ValueError("Exact aircon installation evidence is required")
+        key = state.text(row.get("schedule"), "schedule")
+        if key in refs:
+            raise ValueError("Repeated schedule in batch")
+        refs[key] = dict(assignment=state.text(row["assignment"], "assignment"),
+                         equipment=state.text(row["equipment"], "equipment"))
+        payload.append({k:v for k,v in row.items() if k not in ("assignment","equipment")})
+    return [dict(row, **refs[row["schedule"]]) for row in base_selection(payload)]

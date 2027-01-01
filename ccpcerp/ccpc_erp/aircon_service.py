@@ -4,14 +4,12 @@ Separate explicit per-user company/location opt-in plus existing generic
 Company/Department grants and native Equipment Registry read. Caller owns
 the outer transaction. No inventory, accounting, Job Order or scheduler write.
 """
-from datetime import datetime
 from uuid import uuid4
-from zoneinfo import ZoneInfo
 
 import frappe
 from frappe.utils import now_datetime
 
-from ccpcerp.ccpc_erp import aircon_state as ac, pm_state as state
+from ccpcerp.ccpc_erp import aircon_asset_state as ac, pm_state as state
 from ccpcerp.ccpc_erp.aircon_write_guard import TOKEN
 
 SCHEDULE = "CCPC Aircon Schedule"
@@ -19,9 +17,8 @@ OCCURRENCE = "CCPC Aircon Occurrence"
 PLANNER = "Maintenance Supervisor"
 PERFORMER = "Aircon Maintenance Personnel"
 TABLES = {dt: "tab" + dt for dt in ("User", "Company", "Department",
-          "Equipment Registry", "CCPC Section", SCHEDULE, OCCURRENCE)}
-SNAPSHOT = ("equipment", "company", "department", "section", "physical_location",
-            "room", "recurrence_mode", "interval_count", "interval_unit",
+          "Equipment Registry", "CCPC Section", "CCPC Operational Asset",\n          "Equipment Asset Assignment", SCHEDULE, OCCURRENCE)}
+SNAPSHOT = ("recurrence_mode", "interval_count", "interval_unit",
             "recurrence_anchor", "recurrence_cycle", "occurrence_sequence")
 
 
@@ -46,9 +43,6 @@ def _grant(actor, kind, value):
 
 
 def _authority(role, company, physical_location):
-    # Superseded position-keyed prototype must not admit writes while the
-    # Asset-backed schema and native assignment service are under review.
-    require(False, "Aircon position-based prototype is held for Asset identity redesign.", True)
     require(frappe.conf.get("ccpc_aircon_review_enabled") is True,
             "Aircon maintenance review is disabled.", True)
     actor = frappe.session.user
@@ -111,7 +105,7 @@ def _equipment(names, company, physical_location, actor):
 
 
 def _indexes():
-    for dt, field in ((SCHEDULE, "schedule_key"), (SCHEDULE, "equipment"),
+    for dt, field in ((SCHEDULE, "schedule_key"), (SCHEDULE, "operational_asset"),
                       (OCCURRENCE, "occurrence_key")):
         indexes = frappe.db.sql("SHOW INDEX FROM `" + TABLES[dt] + "`", as_dict=True)
         names = {r.Key_name for r in indexes if r.Column_name == field
@@ -142,72 +136,99 @@ def _atomic(action):
         raise
 
 
-def create_schedule(*, company, physical_location, equipment, first_due,
-                    earliest_completion, interval_count, interval_unit,
-                    recurrence_mode, room=None):
-    """Initial schedule only, not a revision or location transfer operation."""
+def _legacy_guard():
+    # The held prototype never admitted records. Do not reinterpret any
+    # unexpected position-keyed rows or incomplete historical evidence.
+    for dt in (SCHEDULE, OCCURRENCE):
+        require(frappe.db.has_column(dt, "operational_asset"), "Aircon unit schema is unavailable.")
+        require(not frappe.db.sql("SELECT name FROM `"+TABLES[dt]+"` "
+            "WHERE IFNULL(operational_asset,'')='' LIMIT 1 FOR UPDATE"),
+            "Legacy aircon records require reviewed reconciliation.")
+
+
+def _installation(unit_id, assignment_id, eq, company, now):
+    unit = _locked("CCPC Operational Asset", unit_id)
+    require(unit.name == unit.asset_id == unit_id and unit.company == company
+            and unit.equipment_type.strip().casefold() == "aircon",
+            "Select an Aircon Operational Asset in this company.")
+    rows = frappe.db.sql("SELECT * FROM `tabEquipment Asset Assignment` "
+        "WHERE operational_asset=%s AND removed_on IS NULL ORDER BY name FOR UPDATE",
+        (unit_id,), as_dict=True)
+    require(len(rows)==1 and rows[0].name==assignment_id
+            and rows[0].equipment==eq.name and rows[0].company==company
+            and (rows[0].asset or None)==(unit.native_asset or None),
+            "Aircon installation changed; reload before saving.")
+    from ccpcerp.ccpc_erp.operational_assignment_state import component_key
+    row=rows[0]
+    require(row.component_position_key==component_key(row.component_position)
+            and ac.local_time(row.installed_on)<=now,"Invalid current aircon installation.")
+    return row
+
+
+def create_schedule(*, company, physical_location, equipment, operational_asset,
+                    assignment, first_due, earliest_completion, interval_count,
+                    interval_unit, recurrence_mode):
+    """Configure the physical unit once; never persist its current location as identity."""
     def work():
         actor = _authority(PLANNER, company, physical_location)
         _indexes()
+        _legacy_guard()
         eq = _equipment([state.text(equipment, "equipment")], company, physical_location, actor)[equipment]
-        initial = ac.registry_state(eq, first_due=first_due,
-                    earliest_completion=earliest_completion, interval_count=interval_count,
-                    interval_unit=interval_unit, recurrence_mode=recurrence_mode, room=room)
+        now=now_datetime()
+        _installation(state.text(operational_asset,"operational asset"),
+                      state.text(assignment,"assignment"),eq,company,now)
+        initial=ac.initial_state(operational_asset=operational_asset,company=company,
+                    first_due=first_due,earliest_completion=earliest_completion,
+                    interval_count=interval_count,interval_unit=interval_unit,
+                    recurrence_mode=recurrence_mode)
         require(not frappe.db.sql("SELECT name FROM `tabCCPC Aircon Schedule` "
-                                 "WHERE equipment=%s FOR UPDATE", (equipment,)),
-                "Aircon already has a cleaning schedule.")
-        doc = _write(frappe.get_doc(dict(doctype=SCHEDULE, **initial,
-                     section=eq.section or None, configured_by=actor, configured_at=now_datetime())), True)
-        require(doc.name == initial["schedule_key"], "Unexpected aircon schedule identity.")
+            "WHERE operational_asset=%s FOR UPDATE",(operational_asset,)),
+            "Aircon unit already has a cleaning schedule.")
+        doc=_write(frappe.get_doc(dict(doctype=SCHEDULE,**initial,
+                   configured_by=actor,configured_at=now)),True)
+        require(doc.name==initial["schedule_key"],"Unexpected aircon schedule identity.")
         return doc.name
     return _atomic(work)
 
 
 def complete_selected(*, company, physical_location, rows, paper_reference=None):
-    """Only completed selected units; one transaction across departments."""
-    selection = ac.validate_selection(rows)
-    paper = state.optional_text(paper_reference, "paper reference")
+    """One transaction for selected, exact current installations across departments."""
+    selection=ac.validate_selection(rows)
+    paper=state.optional_text(paper_reference,"paper reference")
     def work():
-        actor = _authority(PERFORMER, company, physical_location)
+        actor=_authority(PERFORMER,company,physical_location)
         _indexes()
-        refs = {}
+        _legacy_guard()
+        equipment=_equipment([row["equipment"] for row in selection],company,physical_location,actor)
+        prepared=[]
+        now=now_datetime()
         for row in selection:
-            values = frappe.db.sql("SELECT name,equipment FROM `tabCCPC Aircon Schedule` "
-                                   "WHERE name=%s", (row["schedule"],), as_dict=True)
-            require(len(values) == 1 and values[0].name == row["schedule"], "Unknown aircon schedule.")
-            refs[row["schedule"]] = values[0].equipment
-        equipment = _equipment(refs.values(), company, physical_location, actor)
-        prepared = []
-        today = datetime.now(ZoneInfo("Asia/Manila")).date()
-        for row in selection:
-            current = _locked(SCHEDULE, row["schedule"])
-            eq = equipment[refs[row["schedule"]]]
-            require(current.name == current.schedule_key == ac.schedule_key(eq.name)
-                    and current.equipment == eq.name and current.company == eq.company
-                    and current.department == eq.department
-                    and current.physical_location == eq.physical_location
-                    and (current.section or None) == (eq.section or None),
-                    "Aircon schedule scope changed; reviewed relocation required.")
-            evidence, updates = ac.transition(current, expected_sequence=row["sequence"],
-                    expected_revision=row["revision"], expected_due=row["due"],
-                    completed_on=row["completed_on"], today=today)
+            current=_locked(SCHEDULE,row["schedule"])
+            require(current.name==current.schedule_key and current.company==company,
+                    "Invalid aircon schedule scope.")
+            eq=equipment[row["equipment"]]
+            assignment=_installation(current.operational_asset,row["assignment"],eq,company,now)
+            evidence,updates=ac.complete(current,assignment,eq,
+                expected_assignment=row["assignment"],expected_equipment=row["equipment"],
+                expected_sequence=row["sequence"],expected_revision=row["revision"],
+                expected_due=row["due"],completed_on=row["completed_on"],as_of=now)
             require(not frappe.db.sql("SELECT name FROM `tabCCPC Aircon Occurrence` "
-                    "WHERE occurrence_key=%s FOR UPDATE", (evidence["occurrence_key"],)),
-                    "Cleaning cycle already recorded.")
-            values = {key:current[key] for key in SNAPSHOT}
-            values.update(evidence, schedule=current.name, schedule_revision=current.revision,
-                    equipment_number_snapshot=eq.equipment_number,
-                    equipment_description_snapshot=eq.equipment_description,
-                    performed_by=actor, recorded_by=actor, recorded_at=now_datetime(),
-                    remarks=row["remarks"] or None, paper_reference=paper or None)
-            prepared.append((current.name, values, updates))
-        result = []
-        for name, values, updates in prepared:
-            doc = _write(frappe.get_doc(dict(doctype=OCCURRENCE, **values)), True)
-            require(doc.name == values["occurrence_key"], "Unexpected aircon occurrence identity.")
-            schedule = frappe.get_doc(SCHEDULE, name, for_update=True)
+                "WHERE occurrence_key=%s FOR UPDATE",(evidence["occurrence_key"],)),
+                "Cleaning cycle already recorded.")
+            values={key:current[key] for key in SNAPSHOT}
+            values.update(evidence,schedule=current.name,section=eq.section or None,
+                equipment_number_snapshot=eq.equipment_number,
+                equipment_description_snapshot=eq.equipment_description,
+                performed_by=actor,recorded_by=actor,recorded_at=now,
+                remarks=row["remarks"] or None,paper_reference=paper or None)
+            prepared.append((current.name,values,updates))
+        result=[]
+        for name,values,updates in prepared:
+            doc=_write(frappe.get_doc(dict(doctype=OCCURRENCE,**values)),True)
+            require(doc.name==values["occurrence_key"],"Unexpected aircon occurrence identity.")
+            schedule=frappe.get_doc(SCHEDULE,name,for_update=True)
             schedule.update(updates)
-            _write(schedule, False)
-            result.append(dict(schedule=name, occurrence=doc.name, next_due=updates["next_due"].isoformat()))
+            _write(schedule,False)
+            result.append(dict(schedule=name,occurrence=doc.name,next_due=updates["next_due"].isoformat()))
         return result
     return _atomic(work)

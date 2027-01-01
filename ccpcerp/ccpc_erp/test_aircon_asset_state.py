@@ -93,3 +93,13 @@ class TestAssetAircon(unittest.TestCase):
         self.assertEqual(updates["next_due"],date(2027,4,10))
         with self.assertRaises(ValueError):
             finish(dict(s,**updates),assignment(),position(),expected_sequence=1)
+
+    def test_selection_requires_exact_installation(self):
+        row=dict(schedule=schedule()["schedule_key"],sequence=1,revision=1,
+                 due="2027-01-10",completed_on="2027-01-12",assignment="ASSIGN-001",equipment="AC-001")
+        self.assertEqual(ac.validate_selection([row])[0]["assignment"],"ASSIGN-001")
+        for bad in ({k:v for k,v in row.items() if k!="assignment"},dict(row,quantity=1),dict(row,equipment="")):
+            with self.assertRaises(ValueError):
+                ac.validate_selection([bad])
+        with self.assertRaises(ValueError):
+            ac.validate_selection([row,row])
