@@ -112,3 +112,19 @@ def due_groups(rows, *, company, through, locations, room=None):
     return [(physical_location, sorted(group, key=lambda r: (
         r.get("room") or "", day(r["next_due"]), r["equipment"])))
         for physical_location, group in sorted(groups.items())]
+
+
+def validate_selection(rows):
+    """Explicit selected units only; no quantity, actor or location override."""
+    from ccpcerp.ccpc_erp import pm_state as state
+    if type(rows) is not list or not 1 <= len(rows) <= state.MAX_BATCH:
+        raise ValueError("Select 1 to 200 completed aircon units")
+    required = {"schedule", "sequence", "revision", "due", "completed_on"}
+    for row in rows:
+        if type(row) is not dict or not required <= row.keys() or row.keys()-required-{"remarks"}:
+            raise ValueError("Invalid aircon completion row")
+    selected = state.validate_selection(rows)
+    if any(not r["schedule"].startswith("AC-S-") or len(r["schedule"]) != 69
+           or any(c not in "0123456789abcdef" for c in r["schedule"][5:]) for r in selected):
+        raise ValueError("Invalid aircon schedule identity")
+    return selected
