@@ -1,7 +1,7 @@
-"""Asset-backed aircon cleaning state, separate from installation position.
+"""Operational-asset-backed aircon cleaning state, separate from installation position.
 
-Pure rules only. The native caller must independently validate current Asset,
-Equipment Asset Assignment, position, permissions and locks. No accounting
+Pure rules only. The native caller must independently validate current Operational Asset,
+Equipment Asset Assignment, position, permissions and locks. No financial
 Asset creation, assignment writes or financial movements occur here.
 """
 from datetime import datetime, time, timedelta
@@ -9,19 +9,19 @@ from ccpcerp.ccpc_erp import pm_state as state
 from ccpcerp.ccpc_erp.pm_recurrence import MODES, due_on, next_after_completion
 
 
-def schedule_key(asset):
-    return "AC-S-" + state.digest("Asset", state.text(asset, "asset"))
+def schedule_key(operational_asset):
+    return "AC-S-" + state.digest("Operational Asset", state.text(operational_asset, "operational_asset"))
 
 
-def initial_state(*, asset, company, first_due, earliest_completion,
+def initial_state(*, operational_asset, company, first_due, earliest_completion,
                   interval_count, interval_unit, recurrence_mode):
     first, earliest = state.day(first_due), state.day(earliest_completion)
     state.integer(interval_count, "interval", 1)
     if earliest > first or recurrence_mode not in MODES:
         raise ValueError("Invalid initial recurrence")
     due_on(first, interval_count, interval_unit, 1)
-    return dict(asset=asset, company=state.text(company, "company"),
-                schedule_key=schedule_key(asset), first_due=first,
+    return dict(operational_asset=operational_asset, company=state.text(company, "company"),
+                schedule_key=schedule_key(operational_asset), first_due=first,
                 earliest_completion=earliest, interval_count=interval_count,
                 interval_unit=interval_unit, recurrence_mode=recurrence_mode,
                 recurrence_anchor=first, recurrence_cycle=0,
@@ -40,21 +40,21 @@ def local_time(value):
 
 def installed_context(schedule, assignment, position, *, as_of):
     """Project a persistent unit schedule onto its current admitted assignment."""
-    asset = state.text(schedule["asset"], "asset")
-    if schedule["schedule_key"] != schedule_key(asset):
-        raise ValueError("Aircon Asset schedule identity drift")
+    operational_asset = state.text(schedule["operational_asset"], "operational_asset")
+    if schedule["schedule_key"] != schedule_key(operational_asset):
+        raise ValueError("Aircon Operational Asset schedule identity drift")
     company = state.text(schedule["company"], "company")
     installed = local_time(assignment["installed_on"])
     removed = local_time(assignment["removed_on"]) if assignment.get("removed_on") else None
     now = local_time(as_of)
     equipment = state.text(position["name"], "equipment")
-    if (assignment["asset"] != asset or assignment["equipment"] != equipment
+    if (assignment["operational_asset"] != operational_asset or assignment["equipment"] != equipment
             or position["equipment_number"] != equipment
             or assignment["company"] != company or position["company"] != company
             or position["status"] != "Active" or installed > now
             or (removed is not None and (removed <= installed or removed <= now))):
         raise ValueError("Aircon assignment is not current and exact")
-    return dict(asset=asset, company=company, equipment=equipment,
+    return dict(operational_asset=operational_asset, company=company, equipment=equipment,
                 equipment_asset_assignment=state.text(assignment["name"], "assignment"),
                 installed_on=installed, removed_on=removed,
                 department=state.text(position["department"], "department"),
@@ -96,7 +96,7 @@ def complete(schedule, assignment, position, *, expected_assignment, expected_eq
         cycle=cycle, current_due=state.day(schedule["next_due"]), completed_on=actual,
         today=local_time(as_of).date(), not_before=earliest)
     fixed = schedule["recurrence_mode"] == "Fixed Anchor"
-    evidence = {k:context[k] for k in ("asset","company","equipment",
+    evidence = {k:context[k] for k in ("operational_asset","company","equipment",
                 "equipment_asset_assignment","department","physical_location")}
     evidence.update(occurrence_key="AC-O-"+state.digest(schedule["schedule_key"], seq),
                     occurrence_sequence=seq, schedule_revision=rev,
