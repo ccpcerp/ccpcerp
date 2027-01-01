@@ -46,6 +46,9 @@ def _grant(actor, kind, value):
 
 
 def _authority(role, company, physical_location):
+    # Superseded position-keyed prototype must not admit writes while the
+    # Asset-backed schema and native assignment service are under review.
+    require(False, "Aircon position-based prototype is held for Asset identity redesign.", True)
     require(frappe.conf.get("ccpc_aircon_review_enabled") is True,
             "Aircon maintenance review is disabled.", True)
     actor = frappe.session.user
