@@ -6,7 +6,7 @@ from ccpcerp.ccpc_erp.test_aircon_state import unit
 
 def render(rows, **changes):
     args = dict(company="Synthetic Plant", through="2027-01-15",
-                buildings=["Admin", "Staff House"], printed_at="2027-01-15T08:00:00+08:00")
+                locations=["Admin", "Staff House"], printed_at="2027-01-15T08:00:00+08:00")
     args.update(changes)
     return render_worklist(rows, **args)
 
@@ -14,7 +14,7 @@ def render(rows, **changes):
 class TestAirconPrint(unittest.TestCase):
     def test_building_grouping_not_department(self):
         html = render([unit("AC-01"), unit("AC-02",department="Other Dept"),
-                       unit("AC-03",building="Admin")])
+                       unit("AC-03",physical_location="Admin")])
         self.assertEqual(html.count("<section>"),2)
         self.assertEqual(html.count("<h2>Staff House</h2>"),1)
         self.assertEqual(html.count("<strong>Verified by:</strong>"),2)
@@ -44,4 +44,4 @@ class TestAirconPrint(unittest.TestCase):
 
     def test_reject_unadmitted_building(self):
         with self.assertRaises(ValueError):
-            render([unit(building="Other Building")])
+            render([unit(physical_location="Other Building")])
