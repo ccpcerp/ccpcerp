@@ -1,0 +1,254 @@
+{
+  "doctype": "DocType",
+  "name": "CCPC Aircon Occurrence",
+  "module": "CCPC ERP",
+  "engine": "InnoDB",
+  "autoname": "field:occurrence_key",
+  "allow_rename": 0,
+  "istable": 0,
+  "permissions": [],
+  "field_order": [
+    "occurrence_key",
+    "schedule",
+    "occurrence_sequence",
+    "schedule_revision",
+    "equipment",
+    "equipment_number_snapshot",
+    "equipment_description_snapshot",
+    "company",
+    "department",
+    "section",
+    "physical_location",
+    "room",
+    "recurrence_mode",
+    "interval_count",
+    "interval_unit",
+    "recurrence_anchor",
+    "recurrence_cycle",
+    "original_due",
+    "completed_on",
+    "next_due_at_completion",
+    "performed_by",
+    "recorded_by",
+    "recorded_at",
+    "remarks",
+    "paper_reference"
+  ],
+  "fields": [
+    {
+      "fieldname": "occurrence_key",
+      "fieldtype": "Data",
+      "label": "Occurrence Key",
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1,
+      "unique": 1
+    },
+    {
+      "fieldname": "schedule",
+      "fieldtype": "Link",
+      "label": "Schedule",
+      "options": "CCPC Aircon Schedule",
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "occurrence_sequence",
+      "fieldtype": "Int",
+      "label": "Occurrence Sequence",
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "schedule_revision",
+      "fieldtype": "Int",
+      "label": "Schedule Revision",
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "equipment",
+      "fieldtype": "Link",
+      "label": "Equipment",
+      "options": "Equipment Registry",
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1,
+      "search_index": 1
+    },
+    {
+      "fieldname": "equipment_number_snapshot",
+      "fieldtype": "Data",
+      "label": "Equipment Number",
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "equipment_description_snapshot",
+      "fieldtype": "Data",
+      "label": "Equipment Description",
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "company",
+      "fieldtype": "Link",
+      "label": "Company",
+      "options": "Company",
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "department",
+      "fieldtype": "Link",
+      "label": "Department",
+      "options": "Department",
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "section",
+      "fieldtype": "Link",
+      "label": "Section",
+      "options": "CCPC Section",
+      "reqd": 0,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "physical_location",
+      "fieldtype": "Data",
+      "label": "Physical Location",
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1,
+      "search_index": 1
+    },
+    {
+      "fieldname": "room",
+      "fieldtype": "Data",
+      "label": "Office / Room (optional detail)",
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "recurrence_mode",
+      "fieldtype": "Select",
+      "label": "Recurrence Mode",
+      "options": "Fixed Anchor\nCompletion Based",
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "interval_count",
+      "fieldtype": "Int",
+      "label": "Interval Count",
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "interval_unit",
+      "fieldtype": "Select",
+      "label": "Interval Unit",
+      "options": "Days\nWeeks\nMonths\nYears",
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "recurrence_anchor",
+      "fieldtype": "Date",
+      "label": "Recurrence Anchor",
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "recurrence_cycle",
+      "fieldtype": "Int",
+      "label": "Recurrence Cycle",
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "original_due",
+      "fieldtype": "Date",
+      "label": "Original Due Date",
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "completed_on",
+      "fieldtype": "Date",
+      "label": "Actual Completion Date",
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1,
+      "in_list_view": 1
+    },
+    {
+      "fieldname": "next_due_at_completion",
+      "fieldtype": "Date",
+      "label": "Next Due at Completion",
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "performed_by",
+      "fieldtype": "Link",
+      "label": "Performed By",
+      "options": "User",
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "recorded_by",
+      "fieldtype": "Link",
+      "label": "Recorded By",
+      "options": "User",
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "recorded_at",
+      "fieldtype": "Datetime",
+      "label": "Recorded At",
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "remarks",
+      "fieldtype": "Small Text",
+      "label": "Remarks",
+      "reqd": 0,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "paper_reference",
+      "fieldtype": "Data",
+      "label": "Paper Report Reference",
+      "reqd": 0,
+      "read_only": 1,
+      "no_copy": 1
+    }
+  ],
+  "sort_field": "completed_on",
+  "sort_order": "DESC",
+  "track_changes": 1
+}
