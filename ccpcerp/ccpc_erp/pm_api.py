@@ -125,3 +125,27 @@ def get_equipment_history(equipment, company, department, category=None,
                    department=department, category=category or None,
                    start=start or None, through=through or None,
                    before_date=before_date or None, before_name=before_name or None)
+
+
+@frappe.whitelist(methods=["POST"])
+def setup_schedule(company, department, details):
+    """Initial setup only, with explicit approved lubricant quantity and UOM."""
+    _scope(company, department)
+    try:
+        if type(details) is str:
+            service._require(len(details) <= 12000, "Schedule request too large.")
+            details = json.loads(details)
+        required = {"equipment", "category", "maintenance_point", "task_description",
+                    "instruction_reference", "first_due", "earliest_completion",
+                    "recurrence_mode", "interval_count", "interval_unit",
+                    "planned_quantity", "quantity_uom"}
+        optional = {"lubricant", "lubricant_specification"}
+        if type(details) is not dict or not required <= details.keys() or details.keys() - required - optional:
+            raise ValueError("Invalid initial schedule fields")
+        recorded, _, _ = state.quantity(details["planned_quantity"], details["quantity_uom"],
+                                        positive=True)
+        if not recorded:
+            raise ValueError("Enter the approved required lubricant quantity and unit")
+    except (ValueError, TypeError, OverflowError) as exc:
+        frappe.throw(str(exc), frappe.ValidationError)
+    return _invoke(service.create_schedule, company=company, department=department, **details)
