@@ -114,3 +114,14 @@ def save_completions(company, department, category, rows, paper_reference=None):
         frappe.throw(str(exc), frappe.ValidationError)
     return _invoke(service.complete_selected, company=company, department=department,
                    category=category, rows=selected, paper_reference=paper_reference)
+
+
+@frappe.whitelist(methods=["POST"])
+def get_equipment_history(equipment, company, department, category=None,
+                          start=None, through=None, before_date=None, before_name=None):
+    _scope(company, department)
+    from ccpcerp.ccpc_erp.pm_history import equipment_history
+    return _invoke(equipment_history, equipment=equipment, company=company,
+                   department=department, category=category or None,
+                   start=start or None, through=through or None,
+                   before_date=before_date or None, before_name=before_name or None)
