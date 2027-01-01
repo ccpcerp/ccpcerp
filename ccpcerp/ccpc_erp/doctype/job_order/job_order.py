@@ -5,6 +5,7 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 
+from ccpcerp.ccpc_erp import operational_repair_snapshot as component
 from ccpcerp.ccpc_erp.equipment_asset import (
 	set_new_equipment_snapshot,
 	validate_snapshot_immutable,
@@ -67,6 +68,16 @@ class JobOrder(Document):
 		if not self.is_new() or not self.work_request:
 			return
 		work_request = frappe.get_doc("Work Request", self.work_request)
+		try:
+			values = component.historical_snapshot(work_request)
+			if values["affected_component_assignment"]:
+				work_request.check_permission("read")
+			for field, value in values.items():
+				if self.get(field) and self.get(field) != value:
+					raise ValueError("Job Order component snapshot must match Work Request exactly")
+			self.update(values)
+		except ValueError as exc:
+			frappe.throw(str(exc), frappe.ValidationError)
 		for fieldname in (
 			"company",
 			"equipment",
@@ -126,6 +137,12 @@ class JobOrder(Document):
 			for fieldname in ("equipment_asset_assignment", "asset")
 		):
 			frappe.throw(_("Job Order Asset snapshot must match Work Request exactly."))
+		if self.is_new():
+			try:
+				if component.historical_snapshot(self) != component.historical_snapshot(work_request):
+					raise ValueError("Job Order component snapshot must match Work Request exactly")
+			except ValueError as exc:
+				frappe.throw(str(exc), frappe.ValidationError)
 
 	def _requires_active_equipment(self):
 		if not self.equipment:
