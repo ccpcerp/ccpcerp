@@ -111,6 +111,9 @@ class EquipmentAssetAssignment(Document):
 		for fieldname in IMMUTABLE_FIELDS:
 			current_value = self.get(fieldname)
 			previous_value = before.get(fieldname)
+			if fieldname in ("operational_asset", "component_position", "component_position_key"):
+				current_value = current_value or None
+				previous_value = previous_value or None
 			if fieldname == "installed_on":
 				current_value = get_datetime(current_value)
 				previous_value = get_datetime(previous_value)
