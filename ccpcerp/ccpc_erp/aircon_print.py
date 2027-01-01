@@ -1,7 +1,7 @@
-"""Print approved building-based aircon cleaning worklists.
+"""Print approved physical-location-based aircon cleaning worklists.
 
 Pure renderer, not a permission boundary. The caller supplies an independently
-authorized inventory; due_groups checks company and building scope consistency.
+authorized inventory; due_groups checks company and location scope consistency.
 """
 from html import escape
 
@@ -13,14 +13,14 @@ def _e(value):
     return escape("" if value is None else str(value), quote=True)
 
 
-def render_worklist(rows, *, company, through, buildings, printed_at, room=None):
+def render_worklist(rows, *, company, through, locations, printed_at, room=None):
     groups = due_groups(rows, company=company, through=through,
-                        buildings=buildings, room=room)
+                        locations=locations, room=room)
     headers = ("Aircon", "Office / room", "Cleaning frequency", "Last cleaned",
                "Due date", "Actual cleaning date", "Remarks")
     sections = []
     total = 0
-    for building, units in groups:
+    for physical_location, units in groups:
         body = []
         for unit in units:
             total += 1
@@ -32,9 +32,9 @@ def render_worklist(rows, *, company, through, buildings, printed_at, room=None)
                 _e(day(unit["next_due"]).isoformat()), "", "",
             )
             body.append("<tr>"+"".join("<td>"+cell+"</td>" for cell in cells)+"</tr>")
-        # Each building has its own verification space: one area in-charge
-        # need not certify work in another building.
-        sections.append("<section><h2>"+_e(building)+"</h2><table><thead><tr>"
+        # Each physical location has its own verification space: one area in-charge
+        # need not certify work in another physical location.
+        sections.append("<section><h2>"+_e(physical_location)+"</h2><table><thead><tr>"
                         +"".join("<th>"+_e(h)+"</th>" for h in headers)
                         +"</tr></thead><tbody>"+"".join(body)
                         +"</tbody></table><div class='sign'>"
@@ -56,7 +56,7 @@ def render_worklist(rows, *, company, through, buildings, printed_at, room=None)
             "section+section{break-before:page}</style></head><body>"
             "<h1>DUE FOR AIRCON CLEANING</h1><p>Company: "+_e(company)
             +" | Due through: "+_e(day(through).isoformat())+" | Generated: "+_e(printed_at)
-            +"</p><p>Selected buildings: "+_e(", ".join(buildings))
+            +"</p><p>Selected physical locations: "+_e(", ".join(locations))
             +" | Office / room: "+_e(room or "All")+"</p><p>Outstanding aircon units: "+str(total)
             +"</p>"+"".join(sections)
             +"<p>Record actual cleaning dates only for completed work. Follow approved maintenance and plant safety procedures.</p></body></html>")
