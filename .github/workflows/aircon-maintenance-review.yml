@@ -4,6 +4,10 @@ on:
     branches:
       - feature/aircon-maintenance-2027-01-01
     paths:
+      - ccpcerp/ccpc_erp/operational_repair_snapshot.py
+      - ccpcerp/ccpc_erp/test_operational_repair_snapshot.py
+      - ccpcerp/ccpc_erp/doctype/job_order/**
+      - ccpcerp/ccpc_erp/doctype/work_request/**
       - ccpcerp/ccpc_erp/operational_asset_state.py
       - ccpcerp/ccpc_erp/operational_assignment_state.py
       - ccpcerp/ccpc_erp/operational_assignment_service.py
@@ -39,5 +43,7 @@ jobs:
           persist-credentials: false
       - name: Aircon calendar and location rules
         run: |
-          python3 -B -m unittest -v ccpcerp.ccpc_erp.test_aircon_state ccpcerp.ccpc_erp.test_aircon_print ccpcerp.ccpc_erp.test_aircon_schema ccpcerp.ccpc_erp.test_aircon_asset_state ccpcerp.ccpc_erp.test_operational_asset_state ccpcerp.ccpc_erp.test_operational_assignment_state ccpcerp.ccpc_erp.test_operational_assignment_contract
-          python3 -m py_compile ccpcerp/ccpc_erp/operational_assignment_service.py ccpcerp/ccpc_erp/equipment_asset.py ccpcerp/ccpc_erp/doctype/equipment_asset_assignment/*.py ccpcerp/ccpc_erp/doctype/ccpc_operational_asset/*.py ccpcerp/ccpc_erp/aircon_service.py ccpcerp/ccpc_erp/aircon_write_guard.py ccpcerp/ccpc_erp/doctype/ccpc_aircon_*/*.py ccpcerp/ccpc_erp/doctype/equipment_registry/equipment_registry.py
+          python3 -B -m unittest -v ccpcerp.ccpc_erp.test_aircon_state ccpcerp.ccpc_erp.test_aircon_print ccpcerp.ccpc_erp.test_aircon_schema ccpcerp.ccpc_erp.test_aircon_asset_state ccpcerp.ccpc_erp.test_operational_asset_state ccpcerp.ccpc_erp.test_operational_assignment_state ccpcerp.ccpc_erp.test_operational_assignment_contract ccpcerp.ccpc_erp.test_operational_repair_snapshot
+          python3 -m py_compile ccpcerp/ccpc_erp/operational_repair_snapshot.py ccpcerp/ccpc_erp/doctype/job_order/job_order.py ccpcerp/ccpc_erp/doctype/work_request/work_request.py ccpcerp/ccpc_erp/operational_assignment_service.py ccpcerp/ccpc_erp/equipment_asset.py ccpcerp/ccpc_erp/doctype/equipment_asset_assignment/*.py ccpcerp/ccpc_erp/doctype/ccpc_operational_asset/*.py ccpcerp/ccpc_erp/aircon_service.py ccpcerp/ccpc_erp/aircon_write_guard.py ccpcerp/ccpc_erp/doctype/ccpc_aircon_*/*.py ccpcerp/ccpc_erp/doctype/equipment_registry/equipment_registry.py
+          node --check ccpcerp/ccpc_erp/doctype/job_order/job_order.js
+          node --check ccpcerp/ccpc_erp/doctype/work_request/work_request.js
