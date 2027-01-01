@@ -17,7 +17,8 @@ OCCURRENCE = "CCPC Aircon Occurrence"
 PLANNER = "Maintenance Supervisor"
 PERFORMER = "Aircon Maintenance Personnel"
 TABLES = {dt: "tab" + dt for dt in ("User", "Company", "Department",
-          "Equipment Registry", "CCPC Section", "CCPC Operational Asset",\n          "Equipment Asset Assignment", SCHEDULE, OCCURRENCE)}
+          "Equipment Registry", "CCPC Section", "CCPC Operational Asset",
+          "Equipment Asset Assignment", SCHEDULE, OCCURRENCE)}
 SNAPSHOT = ("recurrence_mode", "interval_count", "interval_unit",
             "recurrence_anchor", "recurrence_cycle", "occurrence_sequence")
 
