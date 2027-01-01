@@ -10,6 +10,13 @@ from ccpcerp.ccpc_erp.equipment_costing import validate_department_company
 
 class EquipmentRegistry(Document):
 	def validate(self):
+		before = self.get_doc_before_save()
+		if before and any(
+			(before.get(field) or "") != (self.get(field) or "")
+			for field in ("company", "department", "section")
+		):
+			if has_protected_pm_records(self.name):
+				frappe.throw(_("Equipment with maintenance schedules or history requires a reviewed transfer procedure."))
 		validate_department_company(
 			self.department,
 			self.company,
@@ -19,7 +26,6 @@ class EquipmentRegistry(Document):
 		validate_equipment_section(self.section, self.department, self.company)
 		if not self.is_new() and self.equipment_number != self.name:
 			frappe.throw(_("Use Rename to correct an Equipment Number."))
-		before = self.get_doc_before_save()
 		if before and before.company != self.company and has_protected_equipment_history(self.name):
 			frappe.throw(_("Company cannot be changed after Equipment assignment or stock/accounting history."))
 
@@ -37,12 +43,47 @@ class EquipmentRegistry(Document):
 	def before_rename(self, old, new, merge=False):
 		if merge:
 			frappe.throw(_("Equipment Registry records cannot be merged."))
+		if has_protected_pm_records(old):
+			frappe.throw(_("Equipment Number cannot be renamed after maintenance schedule setup or completion."))
 		if has_protected_equipment_history(old):
 			frappe.throw(
 				_("Equipment Number {0} cannot be renamed after Equipment assignment or stock/accounting history.").format(
 					frappe.bold(old)
 				)
 			)
+
+
+	def on_trash(self):
+		if has_protected_pm_records(self.name):
+			frappe.throw(_("Equipment with maintenance schedules or history cannot be deleted."))
+
+
+def has_protected_pm_records(equipment):
+	"""Current locking read, serialized with PM setup/completion on equipment."""
+	# Both tables can be absent before first application schema sync.
+	# A partial schema is not evidence of an empty maintenance history.
+	doctypes = ("CCPC PM Schedule", "CCPC PM Occurrence")
+	present = [frappe.db.table_exists(dt, cached=False) for dt in doctypes]
+	if not any(present):
+		if any(frappe.db.exists("DocType", dt) for dt in doctypes):
+			frappe.throw(_("Maintenance schema is unavailable; equipment identity changes are held."))
+		return False
+	if not all(present):
+		frappe.throw(_("Maintenance schema is incomplete; equipment identity changes are held."))
+	rows = frappe.db.sql(
+		"SELECT name FROM `tabEquipment Registry` WHERE name=%s FOR UPDATE", (equipment,)
+	)
+	if len(rows) != 1 or rows[0][0] != equipment:
+		frappe.throw(_("Equipment identity changed; reload before proceeding."))
+	# Constant table identifiers only. FOR UPDATE avoids a stale consistent-read
+	# snapshot after waiting for a concurrent setup or completion.
+	for dt in doctypes:
+		if frappe.db.sql(
+			"SELECT name FROM `tab" + dt + "` WHERE equipment=%s LIMIT 1 FOR UPDATE",
+			(equipment,),
+		):
+			return True
+	return False
 
 
 def validate_equipment_section(section, department, company):
