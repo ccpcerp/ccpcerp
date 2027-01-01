@@ -6,20 +6,20 @@ from ccpcerp.ccpc_erp import aircon_state as ac
 
 def unit(equipment="AC-01", **changes):
     values=dict(equipment=equipment, company="Synthetic Plant", building="Staff House",
-                room="Room 1", first_due="2027-01-10", earliest_completion="2027-01-01",
+                room="Room 1", department="Nearest Department", first_due="2027-01-10", earliest_completion="2027-01-01",
                 interval_count=3, interval_unit="Months", recurrence_mode="Completion Based")
     values.update(changes)
     return ac.initial_state(**values)
 
 
 class TestAirconState(unittest.TestCase):
-    def test_staff_house_no_department(self):
+    def test_staff_house_uses_administrative_department(self):
         s=unit()
-        self.assertIsNone(s["department"])
+        self.assertEqual(s["department"],"Nearest Department")
         self.assertEqual(s["building"],"Staff House")
 
     def test_building_and_company_required(self):
-        for changes in ({"building":""},{"company":""},{"interval_count":0}):
+        for changes in ({"building":""},{"company":""},{"interval_count":0},{"department":""},{"department":None}):
             with self.assertRaises(ValueError):
                 unit(**changes)
 
@@ -46,14 +46,15 @@ class TestAirconState(unittest.TestCase):
             ac.transition(dict(s,**u),expected_sequence=1,expected_revision=1,
                 expected_due="2027-01-10",completed_on="2027-01-12",today="2027-01-12")
 
-    def test_groups_without_department(self):
+    def test_groups_by_building_across_departments(self):
         rows=[unit("AC-01"),unit("AC-02",building="Admin",room="Office"),
               unit("AC-03",room="Room 2",first_due="2027-02-01"),
+              unit("AC-05",department="Other Department"),
               dict(unit("AC-04"),status="Inactive")]
         result=ac.due_groups(rows,company="Synthetic Plant",through="2027-01-15",
                              buildings=["Admin","Staff House"])
         self.assertEqual([(b,[r["equipment"] for r in group]) for b,group in result],
-                         [("Admin",["AC-02"]),("Staff House",["AC-01"])])
+                         [("Admin",["AC-02"]),("Staff House",["AC-01","AC-05"])])
         self.assertEqual(len(ac.due_groups(rows,company="Synthetic Plant",through="2027-01-15",
                         buildings=["Admin","Staff House"],room="Room 1")),1)
 
