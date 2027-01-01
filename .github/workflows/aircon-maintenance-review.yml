@@ -5,6 +5,11 @@ on:
       - feature/aircon-maintenance-2027-01-01
     paths:
       - ccpcerp/ccpc_erp/aircon_state.py
+      - ccpcerp/ccpc_erp/aircon_service.py
+      - ccpcerp/ccpc_erp/aircon_write_guard.py
+      - ccpcerp/ccpc_erp/test_aircon_schema.py
+      - ccpcerp/ccpc_erp/doctype/ccpc_aircon_*/**
+      - ccpcerp/ccpc_erp/doctype/equipment_registry/equipment_registry.py
       - ccpcerp/ccpc_erp/test_aircon_state.py
       - ccpcerp/ccpc_erp/aircon_print.py
       - ccpcerp/ccpc_erp/test_aircon_print.py
@@ -22,4 +27,6 @@ jobs:
         with:
           persist-credentials: false
       - name: Aircon calendar and location rules
-        run: python3 -B -m unittest -v ccpcerp.ccpc_erp.test_aircon_state ccpcerp.ccpc_erp.test_aircon_print
+        run: |
+          python3 -B -m unittest -v ccpcerp.ccpc_erp.test_aircon_state ccpcerp.ccpc_erp.test_aircon_print ccpcerp.ccpc_erp.test_aircon_schema
+          python3 -m py_compile ccpcerp/ccpc_erp/aircon_service.py ccpcerp/ccpc_erp/aircon_write_guard.py ccpcerp/ccpc_erp/doctype/ccpc_aircon_*/*.py ccpcerp/ccpc_erp/doctype/equipment_registry/equipment_registry.py
