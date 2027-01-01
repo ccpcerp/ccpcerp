@@ -21,7 +21,7 @@ function ccpcPMSelected(rows, entries, today) {
 
 if (typeof frappe !== "undefined") {
     frappe.pages["ccpc-lubrication"].on_page_load = function(wrapper) {
-        const page = frappe.ui.make_app_page({parent:wrapper,title:__("CCPC Lubrication"),single_column:true});
+        const page = frappe.ui.make_app_page({parent:wrapper,title:__("Lubrication Management"),single_column:true});
         const body = $("<div class='p-3'></div>").appendTo(page.body);
         const canSave = frappe.user_roles.includes("Lubrication Personnel");
         $("<p class='text-muted'></p>").text(__("Print one departmental worklist. Record only work actually performed, after paper supervisor sign-off.")).appendTo(body);
