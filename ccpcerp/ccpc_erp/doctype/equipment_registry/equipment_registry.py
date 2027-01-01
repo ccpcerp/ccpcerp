@@ -17,6 +17,11 @@ class EquipmentRegistry(Document):
 		):
 			if has_protected_pm_records(self.name):
 				frappe.throw(_("Equipment with maintenance schedules or history requires a reviewed transfer procedure."))
+		if before and any(
+			(before.get(field) or "") != (self.get(field) or "")
+			for field in ("company", "department", "section", "physical_location")
+		) and has_protected_aircon_records(self.name):
+			frappe.throw(_("Aircon equipment location or scope requires a reviewed transfer procedure."))
 		validate_department_company(
 			self.department,
 			self.company,
@@ -43,6 +48,8 @@ class EquipmentRegistry(Document):
 	def before_rename(self, old, new, merge=False):
 		if merge:
 			frappe.throw(_("Equipment Registry records cannot be merged."))
+		if has_protected_aircon_records(old):
+			frappe.throw(_("Aircon equipment cannot be renamed after cleaning schedule setup."))
 		if has_protected_pm_records(old):
 			frappe.throw(_("Equipment Number cannot be renamed after maintenance schedule setup or completion."))
 		if has_protected_equipment_history(old):
@@ -54,6 +61,8 @@ class EquipmentRegistry(Document):
 
 
 	def on_trash(self):
+		if has_protected_aircon_records(self.name):
+			frappe.throw(_("Equipment with aircon schedules or cleaning history cannot be deleted."))
 		if has_protected_pm_records(self.name):
 			frappe.throw(_("Equipment with maintenance schedules or history cannot be deleted."))
 
@@ -84,6 +93,26 @@ def has_protected_pm_records(equipment):
 		):
 			return True
 	return False
+
+
+def has_protected_aircon_records(equipment):
+	"""Lock equipment and use current reads for aircon identity protection."""
+	doctypes = ("CCPC Aircon Schedule", "CCPC Aircon Occurrence")
+	present = [frappe.db.table_exists(dt, cached=False) for dt in doctypes]
+	if not any(present):
+		if any(frappe.db.exists("DocType", dt) for dt in doctypes):
+			frappe.throw(_("Aircon schema is unavailable; identity changes are held."))
+		return False
+	if not all(present):
+		frappe.throw(_("Aircon schema is incomplete; identity changes are held."))
+	rows = frappe.db.sql(
+		"SELECT name FROM `tabEquipment Registry` WHERE name=%s FOR UPDATE", (equipment,)
+	)
+	if len(rows) != 1 or rows[0][0] != equipment:
+		frappe.throw(_("Equipment identity changed; reload before proceeding."))
+	return any(frappe.db.sql(
+		"SELECT name FROM `tab" + dt + "` WHERE equipment=%s LIMIT 1 FOR UPDATE", (equipment,)
+	) for dt in doctypes)
 
 
 def validate_equipment_section(section, department, company):
