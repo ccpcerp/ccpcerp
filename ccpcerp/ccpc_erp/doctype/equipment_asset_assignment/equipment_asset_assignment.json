@@ -5,15 +5,92 @@
  "creation": "2026-09-14 00:00:00.000000",
  "doctype": "DocType",
  "engine": "InnoDB",
- "field_order": ["equipment", "asset", "company", "installed_on", "removed_on", "removal_reason", "remarks"],
+ "field_order": [
+  "equipment",
+  "asset",
+  "operational_asset",
+  "component_position",
+  "component_position_key",
+  "company",
+  "installed_on",
+  "removed_on",
+  "removal_reason",
+  "remarks"
+ ],
  "fields": [
-  {"fieldname": "equipment", "fieldtype": "Link", "in_list_view": 1, "label": "Equipment", "options": "Equipment Registry", "reqd": 1, "search_index": 1},
-  {"fieldname": "asset", "fieldtype": "Link", "in_list_view": 1, "label": "Asset", "options": "Asset", "reqd": 1, "search_index": 1},
-  {"fieldname": "company", "fieldtype": "Link", "label": "Company", "options": "Company", "read_only": 1, "reqd": 1},
-  {"fieldname": "installed_on", "fieldtype": "Datetime", "in_list_view": 1, "label": "Installed On", "reqd": 1, "search_index": 1},
-  {"fieldname": "removed_on", "fieldtype": "Datetime", "in_list_view": 1, "label": "Removed On"},
-  {"fieldname": "removal_reason", "fieldtype": "Small Text", "label": "Removal Reason"},
-  {"fieldname": "remarks", "fieldtype": "Small Text", "label": "Remarks"}
+  {
+   "fieldname": "equipment",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Equipment",
+   "options": "Equipment Registry",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "asset",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Asset",
+   "options": "Asset",
+   "search_index": 1
+  },
+  {
+   "fieldname": "operational_asset",
+   "fieldtype": "Link",
+   "label": "Operational Asset",
+   "options": "CCPC Operational Asset",
+   "search_index": 1,
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "component_position",
+   "fieldtype": "Data",
+   "label": "Component Position",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "component_position_key",
+   "fieldtype": "Data",
+   "label": "Normalized Component Position",
+   "hidden": 1,
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "label": "Company",
+   "options": "Company",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "installed_on",
+   "fieldtype": "Datetime",
+   "in_list_view": 1,
+   "label": "Installed On",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "removed_on",
+   "fieldtype": "Datetime",
+   "in_list_view": 1,
+   "label": "Removed On"
+  },
+  {
+   "fieldname": "removal_reason",
+   "fieldtype": "Small Text",
+   "label": "Removal Reason"
+  },
+  {
+   "fieldname": "remarks",
+   "fieldtype": "Small Text",
+   "label": "Remarks"
+  }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
@@ -25,7 +102,18 @@
  "naming_rule": "Expression",
  "owner": "Administrator",
  "permissions": [
-  {"create": 1, "delete": 1, "email": 1, "export": 1, "print": 1, "read": 1, "report": 1, "role": "System Manager", "share": 1, "write": 1}
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
  ],
  "sort_field": "installed_on",
  "sort_order": "DESC",
