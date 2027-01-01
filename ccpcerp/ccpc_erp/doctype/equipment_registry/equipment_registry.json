@@ -28,7 +28,11 @@
   "equipment_rpm",
   "capacity",
   "capacity_unit",
-  "physical_location"
+  "physical_location",
+  "job_order_history_section",
+  "job_order_history_view",
+  "lubrication_history_section",
+  "lubrication_history_view"
  ],
  "fields": [
   {
@@ -148,6 +152,27 @@
    "fieldname": "equipment_info_section",
    "fieldtype": "Section Break",
    "label": "EQUIPMENT INFO"
+  },
+  {
+   "fieldname": "job_order_history_section",
+   "fieldtype": "Section Break",
+   "label": "Job Orders"
+  },
+  {
+   "fieldname": "job_order_history_view",
+   "fieldtype": "HTML",
+   "label": "Job Order History"
+  },
+  {
+   "fieldname": "lubrication_history_section",
+   "fieldtype": "Section Break",
+   "label": "Lubrication History",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "lubrication_history_view",
+   "fieldtype": "HTML",
+   "label": "Lubrication History"
   }
  ],
  "grid_page_length": 50,
