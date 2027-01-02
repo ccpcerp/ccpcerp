@@ -65,7 +65,8 @@ def _authority(role, company, physical_location):
     roles = frappe.db.sql(
         "SELECT role FROM `tabHas Role` WHERE parenttype='User' AND parentfield='roles' "
         "AND parent=%s ORDER BY role,name FOR UPDATE", (actor,), as_dict=True)
-    require(role in {r.role for r in roles}, "Missing explicit aircon role.", True)
+    allowed_roles = (role,) if isinstance(role, str) else role
+    require(bool(set(allowed_roles) & {r.role for r in roles}), "Missing explicit aircon role.", True)
     _grant(actor, "Company", company)
     _locked("Company", company)
     return actor
@@ -233,3 +234,69 @@ def complete_selected(*, company, physical_location, rows, paper_reference=None)
             result.append(dict(schedule=name,occurrence=doc.name,next_due=updates["next_due"].isoformat()))
         return result
     return _atomic(work)
+
+
+MAX_REPORT_ROWS = 1000
+
+
+def due_worklist(*, company, physical_location, through):
+    """Read current authorized unit schedules, without generating occurrences.
+
+    Use the same authority/Company serialization as movement and completion.
+    A department without an exact grant is not returned, even in the same building.
+    """
+    end=state.day(through)
+    actor=_authority((PLANNER,PERFORMER),company,physical_location)
+    _indexes()
+    _legacy_guard()
+    now=now_datetime()
+    candidates=frappe.db.sql("""
+        SELECT s.name AS schedule,a.name AS assignment,a.equipment,a.operational_asset
+        FROM `tabCCPC Aircon Schedule` s
+        INNER JOIN `tabEquipment Asset Assignment` a ON a.operational_asset=s.operational_asset
+        INNER JOIN `tabEquipment Registry` e ON e.name=a.equipment
+        WHERE s.company=%s AND a.company=%s AND e.company=%s
+          AND e.physical_location=%s AND a.removed_on IS NULL
+          AND e.status='Active' AND s.status='Active' AND s.next_due<=%s
+          AND EXISTS (SELECT 1 FROM `tabUser Permission` p
+            WHERE p.user=%s AND p.allow='Department' AND p.for_value=e.department
+              AND p.apply_to_all_doctypes=1 AND IFNULL(p.applicable_for,'')='')
+        ORDER BY s.name,a.name LIMIT %s FOR UPDATE
+        """,(company,company,company,physical_location,end,actor,MAX_REPORT_ROWS+1),as_dict=True)
+    require(len(candidates)<=MAX_REPORT_ROWS,"Worklist exceeds 1000 units; narrow the due date or location.")
+    equipment=_equipment([row.equipment for row in candidates],company,physical_location,actor)
+    from ccpcerp.ccpc_erp.pm_recurrence import MODES, due_on
+    output=[]
+    for row in candidates:
+        eq=equipment[row.equipment]
+        current=_locked(SCHEDULE,row.schedule)
+        require(current.name==current.schedule_key and current.company==company
+                and current.operational_asset==row.operational_asset
+                and current.status=="Active" and state.day(current.next_due)<=end,
+                "Aircon worklist schedule changed.")
+        assignment=_installation(current.operational_asset,row.assignment,eq,company,now)
+        require(current.recurrence_mode in MODES and
+                (current.recurrence_mode!="Completion Based" or current.recurrence_cycle==0)
+                and state.day(current.next_due)==due_on(state.day(current.recurrence_anchor),
+                    current.interval_count,current.interval_unit,current.recurrence_cycle),
+                "Aircon recurrence drift.")
+        sequence=state.integer(current.occurrence_sequence,"sequence",1)
+        key="AC-O-"+state.digest(current.schedule_key,sequence)
+        require(not frappe.db.exists(OCCURRENCE,key),"Cleaning cycle already recorded.")
+        context=ac.worklist_row(current,assignment,eq,as_of=now)
+        # Explicit projection: never return raw schedule or user/permission records.
+        output.append(dict(schedule=current.name,schedule_key=current.schedule_key,
+            operational_asset=context["operational_asset"],company=company,
+            equipment=context["equipment"],equipment_asset_assignment=assignment.name,
+            equipment_description=eq.equipment_description,
+            component_position=assignment.component_position,
+            department=context["department"],physical_location=context["physical_location"],
+            room=None,status=current.status,interval_count=current.interval_count,
+            interval_unit=current.interval_unit,recurrence_mode=current.recurrence_mode,
+            occurrence_sequence=sequence,revision=current.revision,
+            next_due=state.day(current.next_due).isoformat(),
+            last_completion=state.day(current.last_completion).isoformat() if current.last_completion else None))
+    groups=ac.due_groups(output,company=company,through=end,locations=[physical_location])
+    return dict(company=company,physical_location=physical_location,
+        through=end.isoformat(),printed_at=now.isoformat(timespec="seconds"),
+        rows=[row for _,group in groups for row in group])

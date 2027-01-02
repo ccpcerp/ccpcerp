@@ -103,3 +103,19 @@ class TestAssetAircon(unittest.TestCase):
                 ac.validate_selection([bad])
         with self.assertRaises(ValueError):
             ac.validate_selection([row,row])
+
+
+    def test_due_groups_follow_unit_and_current_location(self):
+        one=ac.worklist_row(schedule(),assignment(),position(),as_of="2027-01-14 12:00:00")
+        two=ac.worklist_row(schedule("UNIT-002"),assignment("UNIT-002",name="ASSIGN-002"),
+            position(department="Other"),as_of="2027-01-14 12:00:00")
+        result=ac.due_groups([one,two],company="Synthetic Plant",through="2027-01-15",locations=["Office"])
+        self.assertEqual([r["operational_asset"] for r in result[0][1]],["UNIT-001","UNIT-002"])
+        dest=ac.worklist_row(schedule(),assignment(equipment="AC-002",name="ASSIGN-003"),
+            position("AC-002",physical_location="Staff House"),as_of="2027-01-14 12:00:00")
+        groups=ac.due_groups([dest,two],company="Synthetic Plant",through="2027-01-15",
+                            locations=["Office","Staff House"])
+        self.assertEqual([loc for loc,_ in groups],["Office","Staff House"])
+        with self.assertRaises(ValueError):
+            ac.due_groups([one,dest],company="Synthetic Plant",through="2027-01-15",
+                          locations=["Office","Staff House"])

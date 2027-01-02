@@ -5,7 +5,7 @@ authorized inventory; due_groups checks company and location scope consistency.
 """
 from html import escape
 
-from ccpcerp.ccpc_erp.aircon_state import due_groups
+from ccpcerp.ccpc_erp.aircon_asset_state import due_groups
 from ccpcerp.ccpc_erp.pm_state import day
 
 
@@ -16,7 +16,7 @@ def _e(value):
 def render_worklist(rows, *, company, through, locations, printed_at, room=None):
     groups = due_groups(rows, company=company, through=through,
                         locations=locations, room=room)
-    headers = ("Aircon", "Office / room", "Cleaning frequency", "Last cleaned",
+    headers = ("Aircon unit / installation", "Office / room", "Cleaning frequency", "Last cleaned",
                "Due date", "Actual cleaning date", "Remarks")
     sections = []
     total = 0
@@ -25,7 +25,9 @@ def render_worklist(rows, *, company, through, locations, printed_at, room=None)
         for unit in units:
             total += 1
             cells = (
-                _e(unit["equipment"])+"<br>"+_e(unit.get("equipment_description")),
+                _e(unit["operational_asset"])+"<br>"+_e(unit["equipment"])+" — "+_e(unit.get("equipment_description"))
+                +"<br>"+_e(unit.get("component_position"))+"<br><small>Assignment: "+_e(unit["equipment_asset_assignment"])
+                +" | Cycle: "+_e(unit["occurrence_sequence"])+" | Rev: "+_e(unit["revision"])+"</small>",
                 _e(unit.get("room")),
                 _e(unit["interval_count"])+" "+_e(unit["interval_unit"]),
                 _e(day(unit["last_completion"]).isoformat()) if unit.get("last_completion") else "",

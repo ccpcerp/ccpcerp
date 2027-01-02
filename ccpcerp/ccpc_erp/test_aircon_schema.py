@@ -54,6 +54,7 @@ class TestAirconSchema(unittest.TestCase):
         self.assertIn("save_point=marker",source)
         self.assertIn("ac.validate_selection(rows)",source)
         self.assertTrue(any(isinstance(n,ast.FunctionDef) and n.name=="complete_selected" for n in tree.body))
+        self.assertTrue(any(isinstance(n,ast.FunctionDef) and n.name=="due_worklist" for n in tree.body))
 
     def test_registry_location_guard_only_for_aircon_records(self):
         source=(ROOT / "doctype" / "equipment_registry" / "equipment_registry.py").read_text()

@@ -124,3 +124,37 @@ def validate_selection(rows):
                          equipment=state.text(row["equipment"], "equipment"))
         payload.append({k:v for k,v in row.items() if k not in ("assignment","equipment")})
     return [dict(row, **refs[row["schedule"]]) for row in base_selection(payload)]
+
+
+def due_groups(rows, *, company, through, locations, room=None):
+    """Group admitted current installations by physical location, not department."""
+    company=state.text(company,"company")
+    end=state.day(through)
+    if type(locations) not in (list,tuple) or not locations:
+        raise ValueError("Explicit physical location scope required")
+    allowed={state.text(v,"physical location") for v in locations}
+    if len(allowed)!=len(locations):
+        raise ValueError("Duplicate physical location")
+    room=state.optional_text(room,"room") or None
+    groups,seen,assignments={},set(),set()
+    for row in rows:
+        if row["company"]!=company or row["physical_location"] not in allowed:
+            raise ValueError("Aircon worklist outside admitted scope")
+        unit=state.text(row["operational_asset"],"operational asset")
+        assignment=state.text(row["equipment_asset_assignment"],"assignment")
+        state.text(row["equipment"],"equipment")
+        state.text(row["department"],"department")
+        if row["schedule_key"]!=schedule_key(unit) or unit in seen or assignment in assignments:
+            raise ValueError("Invalid or duplicate aircon unit or installation")
+        seen.add(unit)
+        assignments.add(assignment)
+        state.integer(row["occurrence_sequence"],"sequence",1)
+        state.integer(row["revision"],"revision",1)
+        if row["status"]!="Active" or state.day(row["next_due"])>end:
+            continue
+        if room is not None and row.get("room")!=room:
+            continue
+        groups.setdefault(row["physical_location"],[]).append(dict(row))
+    return [(location,sorted(group,key=lambda r:(r.get("room") or "",
+                state.day(r["next_due"]),r["equipment"],r["operational_asset"])))
+            for location,group in sorted(groups.items())]
