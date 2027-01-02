@@ -1,0 +1,18 @@
+{
+  "doctype": "Page",
+  "module": "CCPC ERP",
+  "name": "ccpc-aircon",
+  "page_name": "ccpc-aircon",
+  "standard": "Yes",
+  "system_page": 0,
+  "title": "Aircon Management",
+  "icon": "fa fa-snowflake-o",
+  "roles": [
+    {
+      "role": "Maintenance Supervisor"
+    },
+    {
+      "role": "Aircon Maintenance Personnel"
+    }
+  ]
+}

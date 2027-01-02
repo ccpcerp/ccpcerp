@@ -116,3 +116,13 @@ def _setup(company, physical_location, details):
 @frappe.whitelist(methods=["POST"])
 def setup_schedule(company, physical_location, details):
     return _invoke(_setup,company=company,physical_location=physical_location,details=details)
+
+
+def _candidates(company, physical_location):
+    _locations(company,[physical_location])
+    return service.setup_candidates(company=company,physical_location=physical_location)
+
+
+@frappe.whitelist(methods=["POST"])
+def list_setup_candidates(company, physical_location):
+    return _invoke(_candidates,company=company,physical_location=physical_location)

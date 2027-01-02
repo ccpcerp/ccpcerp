@@ -326,3 +326,39 @@ def combined_worklist(*, company, locations, through, room=None):
     return dict(company=company,locations=selected,through=end.isoformat(),
         printed_at=now_datetime().isoformat(timespec="seconds"),room=room,
         rows=[row for _,group in groups for row in group])
+
+
+def setup_candidates(*, company, physical_location):
+    """Supervisor-only selection of currently installed unscheduled physical units."""
+    actor=_authority(PLANNER,company,physical_location)
+    _indexes()
+    _legacy_guard()
+    candidates=frappe.db.sql("""
+        SELECT a.name AS assignment,a.equipment,a.operational_asset
+        FROM `tabEquipment Asset Assignment` a
+        INNER JOIN `tabCCPC Operational Asset` u ON u.name=a.operational_asset
+        INNER JOIN `tabEquipment Registry` e ON e.name=a.equipment
+        WHERE a.company=%s AND u.company=%s AND e.company=%s
+          AND e.physical_location=%s AND a.removed_on IS NULL
+          AND e.status='Active' AND LOWER(TRIM(u.equipment_type))='aircon'
+          AND NOT EXISTS (SELECT 1 FROM `tabCCPC Aircon Schedule` s
+              WHERE s.operational_asset=a.operational_asset)
+          AND EXISTS (SELECT 1 FROM `tabUser Permission` p
+              WHERE p.user=%s AND p.allow='Department' AND p.for_value=e.department
+                AND p.apply_to_all_doctypes=1 AND IFNULL(p.applicable_for,'')='')
+        ORDER BY a.equipment,a.name LIMIT %s FOR UPDATE
+        """,(company,company,company,physical_location,actor,MAX_REPORT_ROWS+1),as_dict=True)
+    require(len(candidates)<=MAX_REPORT_ROWS,"Too many unscheduled aircon units; review location scope.")
+    equipment=_equipment([row.equipment for row in candidates],company,physical_location,actor)
+    now=now_datetime()
+    result=[]
+    for row in candidates:
+        eq=equipment[row.equipment]
+        assignment=_installation(row.operational_asset,row.assignment,eq,company,now)
+        require(not frappe.db.sql("SELECT name FROM `tabCCPC Aircon Schedule` "
+            "WHERE operational_asset=%s FOR UPDATE",(row.operational_asset,)),
+            "Aircon schedule changed; reload candidates.")
+        result.append(dict(operational_asset=row.operational_asset,equipment=eq.name,
+            assignment=assignment.name,description=eq.equipment_description,
+            component_position=assignment.component_position,room=eq.get("aircon_room") or None))
+    return result

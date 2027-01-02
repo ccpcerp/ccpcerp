@@ -84,7 +84,7 @@ class TestAirconSchema(unittest.TestCase):
         source=(ROOT/"aircon_api.py").read_text()
         tree=ast.parse(source)
         functions={n.name:n for n in tree.body if isinstance(n,ast.FunctionDef)}
-        endpoints={"list_scopes","get_worklist","print_worklist","save_completions","setup_schedule"}
+        endpoints={"list_scopes","get_worklist","print_worklist","save_completions","setup_schedule","list_setup_candidates"}
         self.assertEqual({name for name,n in functions.items() if n.decorator_list},endpoints)
         for name in endpoints:
             self.assertEqual([ast.unparse(d) for d in functions[name].decorator_list],
@@ -110,3 +110,15 @@ class TestAirconSchema(unittest.TestCase):
             self.assertIn("_authority((PLANNER, PERFORMER),",completion)
             self.assertIn("_authority(PLANNER,",ast.unparse(functions["create_schedule"]))
             self.assertIn("set(allowed_roles)",ast.unparse(functions["_authority"]))
+
+
+    def test_aircon_desk_page_scope(self):
+        folder=ROOT/"page"/"ccpc_aircon"
+        doc=json.loads((folder/"ccpc_aircon.json").read_text())
+        self.assertEqual(doc["name"],"ccpc-aircon")
+        self.assertEqual({r["role"] for r in doc["roles"]},
+            {"Maintenance Supervisor","Aircon Maintenance Personnel"})
+        source=(folder/"ccpc_aircon.js").read_text()
+        self.assertIn('type:"POST"',source)
+        self.assertNotIn("frappe.client.",source)
+        self.assertIn("list_setup_candidates",source)

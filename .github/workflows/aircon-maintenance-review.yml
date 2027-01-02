@@ -22,6 +22,7 @@ on:
       - ccpcerp/ccpc_erp/test_aircon_asset_state.py
       - ccpcerp/ccpc_erp/aircon_service.py
       - ccpcerp/ccpc_erp/aircon_api.py
+      - ccpcerp/ccpc_erp/page/ccpc_aircon/**
       - ccpcerp/ccpc_erp/aircon_roles.py
       - ccpcerp/hooks.py
       - ccpcerp/ccpc_erp/aircon_write_guard.py
@@ -53,5 +54,7 @@ jobs:
           python3 -m py_compile ccpcerp/ccpc_erp/pm_service.py
           node --check ccpcerp/ccpc_erp/page/ccpc_lubrication/ccpc_lubrication.js
           node --test ccpcerp/ccpc_erp/page/ccpc_lubrication/test_selection.cjs
+          node --check ccpcerp/ccpc_erp/page/ccpc_aircon/ccpc_aircon.js
+          node --test ccpcerp/ccpc_erp/page/ccpc_aircon/test_selection.cjs
           node --check ccpcerp/ccpc_erp/doctype/job_order/job_order.js
           node --check ccpcerp/ccpc_erp/doctype/work_request/work_request.js
