@@ -119,3 +119,22 @@ class TestAssetAircon(unittest.TestCase):
         with self.assertRaises(ValueError):
             ac.due_groups([one,dest],company="Synthetic Plant",through="2027-01-15",
                           locations=["Office","Staff House"])
+
+
+    def test_room_is_position_detail_and_historical_snapshot(self):
+        p=position(aircon_room="Conference Room")
+        s=schedule()
+        row=ac.worklist_row(s,assignment(),p,as_of="2027-01-14 12:00:00")
+        self.assertEqual(row["room"],"Conference Room")
+        self.assertEqual(row["physical_location"],"Office")
+        event,_=finish(s,assignment(),p)
+        self.assertEqual(event["room"],"Conference Room")
+        moved=ac.worklist_row(s,assignment(equipment="AC-002",name="ASSIGN-002"),
+            position("AC-002",aircon_room="Bedroom",physical_location="Staff House"),
+            as_of="2027-01-14 12:00:00")
+        self.assertEqual(moved["room"],"Bedroom")
+        self.assertEqual(event["room"],"Conference Room")
+        self.assertIsNone(ac.worklist_row(s,assignment(),position(),
+            as_of="2027-01-14 12:00:00")["room"])
+        self.assertEqual(ac.due_groups([row],company="Synthetic Plant",through="2027-01-15",
+            locations=["Office"],room="Other"),[])

@@ -6,11 +6,16 @@ from frappe import _
 from frappe.model.document import Document
 
 from ccpcerp.ccpc_erp.equipment_costing import validate_department_company
+from ccpcerp.ccpc_erp.pm_state import optional_text
 
 
 class EquipmentRegistry(Document):
 	def validate(self):
 		before = self.get_doc_before_save()
+		try:
+			optional_text(self.get("aircon_room"), "aircon office / room")
+		except ValueError as exc:
+			frappe.throw(str(exc))
 		if before and any(
 			(before.get(field) or "") != (self.get(field) or "")
 			for field in ("company", "department", "section")
@@ -19,7 +24,7 @@ class EquipmentRegistry(Document):
 				frappe.throw(_("Equipment with maintenance schedules or history requires a reviewed transfer procedure."))
 		if before and any(
 			(before.get(field) or "") != (self.get(field) or "")
-			for field in ("company", "department", "section", "physical_location")
+			for field in ("company", "department", "section", "physical_location", "aircon_room")
 		) and has_protected_aircon_records(self.name):
 			frappe.throw(_("Aircon equipment location or scope requires a reviewed transfer procedure."))
 		validate_department_company(

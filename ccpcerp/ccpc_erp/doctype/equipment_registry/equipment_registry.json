@@ -29,6 +29,7 @@
   "capacity",
   "capacity_unit",
   "physical_location",
+  "aircon_room",
   "job_order_history_section",
   "job_order_history_view",
   "lubrication_history_section",
@@ -128,6 +129,12 @@
    "fieldname": "physical_location",
    "fieldtype": "Data",
    "label": "Physical Location"
+  },
+  {
+   "fieldname": "aircon_room",
+   "fieldtype": "Data",
+   "label": "Aircon Office / Room",
+   "description": "Optional room at this installation position. Physical Location remains the building/report group."
   },
   {
    "fieldname": "motor_info_section",

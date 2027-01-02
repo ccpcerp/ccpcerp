@@ -66,3 +66,15 @@ class TestAirconSchema(unittest.TestCase):
         self.assertIn("physical_location",methods["validate"])
         self.assertIn("has_protected_pm_records",methods["validate"])
         self.assertIn("validate_department_company",methods["validate"])
+
+
+    def test_room_is_optional_installation_field(self):
+        doc=json.loads((ROOT/"doctype"/"equipment_registry"/"equipment_registry.json").read_text())
+        fields={f["fieldname"]:f for f in doc["fields"]}
+        self.assertEqual(fields["aircon_room"]["fieldtype"],"Data")
+        self.assertFalse(fields["aircon_room"].get("reqd"))
+        source=(ROOT/"doctype"/"equipment_registry"/"equipment_registry.py").read_text()
+        self.assertIn('"physical_location", "aircon_room"',source)
+        service=(ROOT/"aircon_service.py").read_text()
+        self.assertIn('room=context["room"]',service)
+        self.assertIn("def combined_worklist(",service)

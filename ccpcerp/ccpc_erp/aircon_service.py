@@ -291,7 +291,7 @@ def due_worklist(*, company, physical_location, through):
             equipment_description=eq.equipment_description,
             component_position=assignment.component_position,
             department=context["department"],physical_location=context["physical_location"],
-            room=None,status=current.status,interval_count=current.interval_count,
+            room=context["room"],status=current.status,interval_count=current.interval_count,
             interval_unit=current.interval_unit,recurrence_mode=current.recurrence_mode,
             occurrence_sequence=sequence,revision=current.revision,
             next_due=state.day(current.next_due).isoformat(),
@@ -299,4 +299,24 @@ def due_worklist(*, company, physical_location, through):
     groups=ac.due_groups(output,company=company,through=end,locations=[physical_location])
     return dict(company=company,physical_location=physical_location,
         through=end.isoformat(),printed_at=now.isoformat(timespec="seconds"),
+        rows=[row for _,group in groups for row in group])
+
+
+def combined_worklist(*, company, locations, through, room=None):
+    """Explicitly authorized buildings; one read context, no occurrence writes."""
+    end=state.day(through)
+    if type(locations) not in (list,tuple) or not 1<=len(locations)<=25:
+        raise ValueError("Select 1 to 25 physical locations")
+    selected=[state.text(loc,"physical location") for loc in locations]
+    if len(set(selected))!=len(selected):
+        raise ValueError("Duplicate physical location")
+    room=state.optional_text(room,"room") or None
+    rows=[]
+    for location in sorted(selected):
+        report=due_worklist(company=company,physical_location=location,through=end)
+        rows.extend(report["rows"])
+        require(len(rows)<=MAX_REPORT_ROWS,"Combined worklist exceeds 1000 units.")
+    groups=ac.due_groups(rows,company=company,through=end,locations=selected,room=room)
+    return dict(company=company,locations=selected,through=end.isoformat(),
+        printed_at=now_datetime().isoformat(timespec="seconds"),room=room,
         rows=[row for _,group in groups for row in group])

@@ -58,7 +58,8 @@ def installed_context(schedule, assignment, position, *, as_of):
                 equipment_asset_assignment=state.text(assignment["name"], "assignment"),
                 installed_on=installed, removed_on=removed,
                 department=state.text(position["department"], "department"),
-                physical_location=state.text(position["physical_location"], "physical location"))
+                physical_location=state.text(position["physical_location"], "physical location"),
+                room=state.optional_text(position.get("aircon_room"), "aircon office / room") or None)
 
 
 def worklist_row(schedule, assignment, position, *, as_of):
@@ -97,7 +98,7 @@ def complete(schedule, assignment, position, *, expected_assignment, expected_eq
         today=local_time(as_of).date(), not_before=earliest)
     fixed = schedule["recurrence_mode"] == "Fixed Anchor"
     evidence = {k:context[k] for k in ("operational_asset","company","equipment",
-                "equipment_asset_assignment","department","physical_location")}
+                "equipment_asset_assignment","department","physical_location","room")}
     evidence.update(occurrence_key="AC-O-"+state.digest(schedule["schedule_key"], seq),
                     occurrence_sequence=seq, schedule_revision=rev,
                     original_due=state.day(expected_due), completed_on=actual,
