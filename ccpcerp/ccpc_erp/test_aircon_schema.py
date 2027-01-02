@@ -78,3 +78,25 @@ class TestAirconSchema(unittest.TestCase):
         service=(ROOT/"aircon_service.py").read_text()
         self.assertIn('room=context["room"]',service)
         self.assertIn("def combined_worklist(",service)
+
+
+    def test_aircon_review_api_and_role_boundary(self):
+        source=(ROOT/"aircon_api.py").read_text()
+        tree=ast.parse(source)
+        functions={n.name:n for n in tree.body if isinstance(n,ast.FunctionDef)}
+        endpoints={"list_scopes","get_worklist","print_worklist","save_completions","setup_schedule"}
+        self.assertEqual({name for name,n in functions.items() if n.decorator_list},endpoints)
+        for name in endpoints:
+            self.assertEqual([ast.unparse(d) for d in functions[name].decorator_list],
+                             ["frappe.whitelist(methods=['POST'])"])
+        self.assertIn("ccpc_aircon_ui_review_scopes",source)
+        self.assertNotIn("ignore_permissions=True",source)
+        self.assertNotIn("frappe.db.commit(",source)
+        self.assertIn("_locations(company, [physical_location])",ast.unparse(functions["_save"]))
+        role=(ROOT/"aircon_roles.py").read_text()
+        self.assertIn('doctype="Role"',role)
+        self.assertNotIn("Has Role",role)
+        hooks=(ROOT.parent/"hooks.py").read_text()
+        self.assertIn("aircon_roles.ensure_aircon_role",hooks)
+        doc=json.loads((ROOT/"doctype"/"equipment_registry"/"equipment_registry.json").read_text())
+        self.assertNotIn("Aircon Maintenance Personnel",{p["role"] for p in doc["permissions"]})

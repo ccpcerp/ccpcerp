@@ -99,9 +99,15 @@ def _equipment(names, company, physical_location, actor):
             require(not sec.disabled and sec.company == company and sec.department == eq.department,
                     "Invalid equipment section.")
         doc = frappe.get_doc("Equipment Registry", name, for_update=True)
-        require(frappe.has_permission("Equipment Registry", ptype="read", doc=doc,
-                                      user=actor, throw=False),
-                "Equipment read permission is required.", True)
+        # Technicians are authorized only for the limited aircon projection,
+        # not generic Equipment Registry access. Exact department, company,
+        # location, named-user role and current installation are checked by
+        # the service. A supervisor without the performer role must retain
+        # ordinary native document permission.
+        native_read = frappe.has_permission("Equipment Registry", ptype="read", doc=doc,
+                                           user=actor, throw=False)
+        if not native_read:
+            _authority(PERFORMER, company, physical_location)
         result[name] = eq
     return result
 
