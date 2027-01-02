@@ -29,7 +29,7 @@ class TestAirconPrint(unittest.TestCase):
         self.assertEqual(html.count("<section>"),2)
         self.assertEqual(html.count("<h2>Staff House</h2>"),1)
         self.assertEqual(html.count("<strong>Verified by:</strong>"),2)
-        self.assertEqual(html.count("Area In-Charge / Date"),2)
+        self.assertEqual(html.count("Area Incharge"),2)
         self.assertIn("Outstanding aircon units: 3",html)
         for value in ("Nearest Department","Other Dept","Supervisor"):
             self.assertNotIn(value,html)
@@ -41,7 +41,7 @@ class TestAirconPrint(unittest.TestCase):
         self.assertIn("AC-01",html)
         for value in ("AC-02","AC-03","AC-04"):
             self.assertNotIn(value,html)
-        self.assertIn("Actual cleaning date",html)
+        self.assertIn("Date Performed",html)
 
     def test_html_escaping(self):
         html = render([dict(unit(),equipment_description="<script>bad</script>")])
@@ -66,3 +66,17 @@ class TestAirconPrint(unittest.TestCase):
         self.assertIn("Outstanding aircon units: 2",html)
         with self.assertRaises(ValueError):
             render([unit("AC-01"),unit("AC-01")])
+
+
+    def test_existing_controlled_form_layout(self):
+        html=render([unit()])
+        for value in ("EQUIPMENT SERVICING CHECKLIST","CCPC EMD F004","Revision No. 02",
+                      "01 April 2022","ERPNext review draft","Task: Air Conditioning Unit Servicing",
+                      "Item No.","Equipment No.","Description","Frequency","Location","Due Date",
+                      "Date Performed","Remarks","Conducted by:","Maintenance Technician",
+                      "Verified by:","Area Incharge","J.O. ACCEPTANCE CHECKLIST","YES","NO",
+                      "Task Completed.","All machine parts were re-installed and equipment",
+                      "All Tools and replaced parts are taken away from the area.",
+                      "Every 3 Months","10 Jan 2027"):
+            self.assertIn(value,html)
+        self.assertIn("<td class='check'></td>",html)
