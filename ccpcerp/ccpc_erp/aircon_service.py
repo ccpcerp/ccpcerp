@@ -204,7 +204,7 @@ def complete_selected(*, company, physical_location, rows, paper_reference=None)
     selection=ac.validate_selection(rows)
     paper=state.optional_text(paper_reference,"paper reference")
     def work():
-        actor=_authority(PERFORMER,company,physical_location)
+        actor=_authority((PLANNER,PERFORMER),company,physical_location)
         _indexes()
         _legacy_guard()
         equipment=_equipment([row["equipment"] for row in selection],company,physical_location,actor)

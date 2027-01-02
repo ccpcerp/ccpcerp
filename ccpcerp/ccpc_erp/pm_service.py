@@ -63,7 +63,8 @@ def _authority(role, company, department):
     roles = frappe.db.sql(
         "SELECT role FROM `tabHas Role` WHERE parenttype='User' AND parentfield='roles' "
         "AND parent=%s ORDER BY role,name FOR UPDATE", (actor,), as_dict=True)
-    _require(role in {r.role for r in roles}, "Missing explicit PM role.", True)
+    allowed_roles = (role,) if isinstance(role, str) else role
+    _require(bool(set(allowed_roles) & {r.role for r in roles}), "Missing explicit PM role.", True)
     for kind, value in (("Company", company), ("Department", department)):
         state.text(value, kind)
         grants = frappe.db.sql(
@@ -185,12 +186,12 @@ def create_schedule(*, company, department, equipment, category, maintenance_poi
 
 
 def complete_selected(*, company, department, category, rows, paper_reference=None):
-    """Private self-entry by a named lubricator, all selected rows atomically."""
+    """Private completion by a named technician or supervisor, selected rows atomically."""
     selection = state.validate_selection(rows)
     _require(category in CATEGORIES, "Invalid lubrication category.")
     paper = state.optional_text(paper_reference, "paper reference")
     def work():
-        actor = _authority(PERFORMER, company, department)
+        actor = _authority((PLANNER, PERFORMER), company, department)
         _indexes()
         # Resolve exact selected names before locking equipment. Recheck all
         # identity/scope after locks; a stale snapshot cannot authorize writes.

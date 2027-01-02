@@ -51,11 +51,15 @@ function ccpcPMSelected(rows, entries, today) {
     return result;
 }
 
+function ccpcPMCanSave(roles) {
+    return roles.includes("Lubrication Personnel") || roles.includes("Maintenance Supervisor");
+}
+
 if (typeof frappe !== "undefined") {
     frappe.pages["ccpc-lubrication"].on_page_load = function(wrapper) {
         const page = frappe.ui.make_app_page({parent:wrapper,title:__("Lubrication Management"),single_column:true});
         const body = $("<div class='p-3'></div>").appendTo(page.body);
-        const canSave = frappe.user_roles.includes("Lubrication Personnel");
+        const canSave = ccpcPMCanSave(frappe.user_roles);
         const canPlan = frappe.user_roles.includes("Maintenance Supervisor");
         $("<p class='text-muted'></p>").text(__("Print one departmental worklist. Record only work actually performed, after paper supervisor sign-off.")).appendTo(body);
         const filters = $("<div class='row'></div>").appendTo(body);
@@ -294,4 +298,4 @@ if (typeof frappe !== "undefined") {
         refresh();
     };
 }
-if(typeof module!=="undefined"&&module.exports)module.exports={ccpcPMSelected,ccpcPMGroups,ccpcPMSetGroup,ccpcPMGroupState};
+if(typeof module!=="undefined"&&module.exports)module.exports={ccpcPMSelected,ccpcPMGroups,ccpcPMSetGroup,ccpcPMGroupState,ccpcPMCanSave};

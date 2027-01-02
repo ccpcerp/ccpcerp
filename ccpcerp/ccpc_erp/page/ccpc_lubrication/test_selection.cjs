@@ -63,3 +63,12 @@ test("grouping rejects duplicate and inconsistent worklist identity",()=>{
     assert.throws(()=>ccpcPMGroups([...groupedRows,groupedRows[0]]));
     assert.throws(()=>ccpcPMGroups([groupedRows[0],{...groupedRows[1],category:"Change Oil"}]));
 });
+
+
+test("PMG supervisor inherits lubrication completion UI",()=>{
+    const {ccpcPMCanSave}=require("./ccpc_lubrication.js");
+    assert.equal(ccpcPMCanSave(["Maintenance Supervisor"]),true);
+    assert.equal(ccpcPMCanSave(["Lubrication Personnel"]),true);
+    assert.equal(ccpcPMCanSave(["Aircon Maintenance Personnel"]),false);
+    assert.equal(ccpcPMCanSave(["System Manager"]),false);
+});

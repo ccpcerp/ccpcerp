@@ -100,3 +100,13 @@ class TestAirconSchema(unittest.TestCase):
         self.assertIn("aircon_roles.ensure_aircon_role",hooks)
         doc=json.loads((ROOT/"doctype"/"equipment_registry"/"equipment_registry.json").read_text())
         self.assertNotIn("Aircon Maintenance Personnel",{p["role"] for p in doc["permissions"]})
+
+
+    def test_supervisor_inherits_both_completion_services(self):
+        for module in ("aircon_service.py","pm_service.py"):
+            tree=ast.parse((ROOT/module).read_text())
+            functions={n.name:n for n in tree.body if isinstance(n,ast.FunctionDef)}
+            completion=ast.unparse(functions["complete_selected"])
+            self.assertIn("_authority((PLANNER, PERFORMER),",completion)
+            self.assertIn("_authority(PLANNER,",ast.unparse(functions["create_schedule"]))
+            self.assertIn("set(allowed_roles)",ast.unparse(functions["_authority"]))
