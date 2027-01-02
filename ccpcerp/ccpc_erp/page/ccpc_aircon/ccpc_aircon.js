@@ -89,9 +89,11 @@ if(typeof frappe!=="undefined"){
                 for(const label of ["Done","Equipment / Unit","Description","Room","Frequency","Due date","Date performed","Remarks"])
                     $("<th></th>").text(__(label)).appendTo(header);
                 const tbody=$("<tbody></tbody>").appendTo(table);
+                const rowElements=new Map();
                 for(const row of rows){
                     const entry={selected:false,date:"",remarks:""};entries.set(row.schedule,entry);
                     const tr=$("<tr></tr>").appendTo(tbody);
+                    rowElements.set(row.schedule,tr);
                     const cell=()=> $("<td></td>").appendTo(tr);
                     $("<input type='checkbox'>").attr("aria-label",__("Completed")+" "+row.operational_asset)
                         .appendTo(cell()).on("change",function(){entry.selected=this.checked;});
@@ -110,7 +112,7 @@ if(typeof frappe!=="undefined"){
                 button("Save selected completions — this building",group,true).on("click",async()=>{
                     if(busy||!report)return;
                     let selected;
-                    try{selected=ccpcACSelected(rows,entries,frappe.datetime.get_today(),location);}
+                    try{selected=ccpcACSelected(report.rows,entries,frappe.datetime.get_today(),location);}
                     catch(e){status.text(e.message);return;}
                     setBusy(true);
                     try{
@@ -118,10 +120,14 @@ if(typeof frappe!=="undefined"){
                             rows:JSON.stringify(selected),paper_reference:paper.val().trim()||null});
                         if(!Array.isArray(saved)||saved.length!==selected.length)throw Error("Unexpected save result");
                         // Never silently discard pending selections in other buildings.
-                        for(const row of selected)entries.delete(row.schedule);
+                        for(const row of selected){
+                            entries.delete(row.schedule);
+                            rowElements.get(row.schedule)?.remove();
+                        }
                         report.rows=report.rows.filter(r=>!selected.some(s=>s.schedule===r.schedule));
-                        group.remove();
-                        status.text(saved.length+" "+__("completions saved. Reload to see updated due dates; other building selections remain."));
+                        if(!report.rows.some(r=>r.physical_location===location))group.remove();
+                        result.children("h5").first().text(report.rows.length+" "+__("remaining loaded aircon units"));
+                        status.text(saved.length+" "+__("completions saved. Reload to see updated due dates; unfinished selections remain."));
                     }catch(_){status.text(__("Save not confirmed. Reload before retrying if the connection was interrupted."));}
                     finally{setBusy(false);}
                 });
